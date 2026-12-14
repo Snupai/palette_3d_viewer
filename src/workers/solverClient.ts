@@ -1,13 +1,16 @@
+import { appendSolverResult } from "~/domain/solver/appendResult";
 import { PRODUCTION_REGION_SEARCH_BUDGET } from "~/domain/solver/solve";
 import type {
   LayerSolverInput,
   SolverProgress,
   SolverResult,
 } from "~/domain/solver/types";
+import { primeDistinctCandidateLayouts } from "~/features/candidates/candidateLayoutSelection";
 import {
   SOLVER_WORKER_PROTOCOL_VERSION,
   serializeSolverError,
   type SolverCancellationSignal,
+  type SolverLayoutSelectionRequest,
   type SolverRunId,
   type SolverWorkerOptions,
   type SolverWorkerResponse,
@@ -26,6 +29,14 @@ export type SolverClientProgress = {
 export type SolverClientRunOptions = SolverWorkerOptions & {
   runId?: SolverRunId;
   onProgress?: (update: SolverClientProgress) => void;
+  /**
+   * Distinct-layout selection computed in the worker and primed into
+   * `selectDistinctCandidateLayouts`, so the UI thread finds it ready.
+   * Defaults to selecting over this run's result; pass `appendTo` when the
+   * result will be merged with `appendSolverResult(appendTo, result)`, or
+   * `false` to skip it.
+   */
+  layoutSelection?: SolverLayoutSelectionRequest | false;
 };
 
 export type SolverRunHandle = {
@@ -64,6 +75,8 @@ export class SolverWorkerError extends Error {
 
 type ActiveRun = {
   runId: SolverRunId;
+  input: LayerSolverInput;
+  layoutSelection?: SolverLayoutSelectionRequest;
   onProgress?: (update: SolverClientProgress) => void;
   cancellationView?: Int32Array;
   lastSequence: number;
@@ -127,8 +140,14 @@ export class LayerSolverClient {
         reject = rejectPromise;
       },
     );
+    const layoutSelection =
+      options.layoutSelection === false
+        ? undefined
+        : (options.layoutSelection ?? {});
     const activeRun: ActiveRun = {
       runId,
+      input,
+      layoutSelection,
       onProgress: options.onProgress,
       cancellationView: sharedCancellation?.view,
       lastSequence: -1,
@@ -154,6 +173,7 @@ export class LayerSolverClient {
         input,
         options: solverOptions,
         cancellation: sharedCancellation?.message,
+        ...(layoutSelection ? { layoutSelection } : {}),
       });
     } catch (error) {
       this.activeRun = null;
@@ -232,10 +252,33 @@ export class LayerSolverClient {
 
     this.activeRun = null;
     if (message.type === "complete") {
+      primeLayoutSelection(run, message.result, message.distinctLayoutIds);
       run.resolve(message.result);
     } else {
       run.reject(new SolverWorkerError(run.runId, message.error));
     }
+  }
+}
+
+function primeLayoutSelection(
+  run: ActiveRun,
+  result: SolverResult,
+  distinctLayoutIds: readonly string[] | undefined,
+): void {
+  if (!run.layoutSelection || !distinctLayoutIds) return;
+  // Only the (id, placements) order matters for later reuse; the caller's own
+  // merge keeps the same placement arrays, so its selection becomes a lookup.
+  const candidates = run.layoutSelection.appendTo
+    ? appendSolverResult(run.layoutSelection.appendTo, result).candidates
+    : result.candidates;
+  try {
+    primeDistinctCandidateLayouts(
+      candidates,
+      run.input.package.dimensionsMm,
+      distinctLayoutIds,
+    );
+  } catch {
+    // A malformed selection only costs the UI thread a recomputation.
   }
 }
 

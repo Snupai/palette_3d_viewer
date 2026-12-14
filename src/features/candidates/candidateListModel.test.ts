@@ -5,6 +5,7 @@ import {
   candidateLayoutKey,
   candidateLayoutsMatch,
   candidateRankReason,
+  primeDistinctCandidateLayouts,
   selectDistinctCandidateLayouts,
 } from "~/features/candidates/candidateListModel";
 
@@ -454,6 +455,154 @@ describe("candidate list model", () => {
         .map(({ rank }) => rank);
       expect(representative.rank).toBe(Math.min(...peerRanks));
     }
+  });
+});
+
+const SYNTHETIC_LABELS = [null, "top", "bottom", "left", "right"] as const;
+
+/**
+ * Deterministic EURO-pallet layouts of 150 × 100 mm packages: crosswise and
+ * lengthwise rows, spacing variants, half-package staggers, small jitter,
+ * mirroring and label sides — the variety the selection has to group.
+ */
+function syntheticCandidates(count: number, seed: number): SolverCandidate[] {
+  const length = 150;
+  const width = 100;
+  let state = seed >>> 0;
+  const random = () =>
+    (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  return Array.from({ length: count }, (_, index) => {
+    const placements: SolverCandidate["placements"][number][] = [];
+    const crossRows = Math.floor(random() * 4);
+    const gap = random() < 0.5 ? 0 : Math.floor(random() * 4) * 5;
+    const stagger = random() < 0.2 ? length / 2 : 0;
+    const labelSide =
+      SYNTHETIC_LABELS[
+        Math.floor(random() * 2) * (1 + Math.floor(random() * 4))
+      ]!;
+    const mirror = random() < 0.3;
+    const jitter = () =>
+      random() < 0.2 ? Math.round((random() - 0.5) * 20) : 0;
+    let y = 0;
+    for (let row = 0; ; row += 1) {
+      const crosswise = row < crossRows;
+      const rowLength = crosswise ? width : length;
+      const rowWidth = crosswise ? length : width;
+      if (y + rowWidth > 800) break;
+      for (
+        let x = row % 2 === 1 ? stagger : 0;
+        x + rowLength <= 1200;
+        x += rowLength + gap
+      ) {
+        const centerX = x + rowLength / 2 + jitter();
+        placements.push({
+          sequence: placements.length,
+          positionMm: {
+            x: mirror ? 1200 - centerX : centerX,
+            y: y + rowWidth / 2,
+          },
+          rotation: crosswise ? 90 : 0,
+          labelSide,
+          gripId: `synthetic-${index}-${placements.length}`,
+        });
+      }
+      y += rowWidth + gap;
+    }
+    return candidate(index + 1, placements);
+  });
+}
+
+describe("candidate layout selection on a larger set", () => {
+  const packageSize = { length: 150, width: 100 };
+  // Pinned from the pre-optimisation implementation (pairwise matching over a
+  // 625-key neighbourhood); the indexed selection must keep it bit for bit.
+  const expectedRanks = [
+    1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24,
+    25, 28, 31, 32, 33, 36, 37, 38, 40, 41, 43, 44, 48, 49, 50, 51, 53, 55, 60,
+    63, 67, 72, 75, 80, 81, 82, 85, 87, 93, 98, 102, 104, 106, 115, 116, 117,
+    120, 125, 129, 131, 142, 154, 155,
+  ];
+
+  it("keeps the same representatives in the same order, independent of input order", () => {
+    const candidates = syntheticCandidates(160, 11);
+    expect(new Set(candidates.map((item) => item.placements.length)).size).toBe(
+      13,
+    );
+    expect(
+      selectDistinctCandidateLayouts(candidates, packageSize).map(
+        ({ rank }) => rank,
+      ),
+    ).toEqual(expectedRanks);
+    expect(
+      selectDistinctCandidateLayouts(
+        structuredClone(candidates).reverse(),
+        packageSize,
+      ).map(({ rank }) => rank),
+    ).toEqual(expectedRanks);
+  });
+
+  it("continues an appended list exactly like a from-scratch run", () => {
+    const candidates = syntheticCandidates(160, 11);
+    const first = candidates.slice(0, 70);
+    const firstSelection = selectDistinctCandidateLayouts(first, packageSize);
+    expect(firstSelection.map(({ rank }) => rank)).toEqual(
+      expectedRanks.filter((rank) => rank <= 70),
+    );
+
+    // Same objects, new array: the background append case.
+    const appended = selectDistinctCandidateLayouts(
+      [...candidates],
+      packageSize,
+    );
+    const fromScratch = selectDistinctCandidateLayouts(
+      structuredClone(candidates),
+      packageSize,
+    );
+    expect(appended.map(({ rank }) => rank)).toEqual(expectedRanks);
+    expect(fromScratch.map(({ id }) => id)).toEqual(
+      appended.map(({ id }) => id),
+    );
+    expect(appended.slice(0, firstSelection.length)).toEqual(firstSelection);
+    expect(appended[0]).toBe(candidates[0]);
+
+    // A changed prefix must not reuse the stale selection.
+    const replaced = [
+      candidate(1, candidates[5]!.placements),
+      ...candidates.slice(1),
+    ];
+    expect(
+      selectDistinctCandidateLayouts(replaced, packageSize).map(({ id }) => id),
+    ).toEqual(
+      selectDistinctCandidateLayouts(
+        structuredClone(replaced),
+        packageSize,
+      ).map(({ id }) => id),
+    );
+  });
+
+  it("uses a worker-computed selection and continues from it", () => {
+    const candidates = syntheticCandidates(160, 11);
+    const first = candidates.slice(0, 70);
+    const ids = expectedRanks
+      .filter((rank) => rank <= 70)
+      .map((rank) => `candidate-${rank}`);
+
+    expect(primeDistinctCandidateLayouts(first, packageSize, ids)).toBe(true);
+    expect(
+      selectDistinctCandidateLayouts(first, packageSize).map(({ id }) => id),
+    ).toEqual(ids);
+    expect(
+      selectDistinctCandidateLayouts([...candidates], packageSize).map(
+        ({ rank }) => rank,
+      ),
+    ).toEqual(expectedRanks);
+
+    expect(
+      primeDistinctCandidateLayouts(first, packageSize, ["candidate-2"]),
+    ).toBe(false);
+    expect(primeDistinctCandidateLayouts(first, packageSize, ["unknown"])).toBe(
+      false,
+    );
   });
 });
 

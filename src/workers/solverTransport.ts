@@ -5,6 +5,7 @@ import {
 import {
   SOLVER_WORKER_PROTOCOL_VERSION,
   serializeSolverError,
+  solverDistinctLayoutIds,
   type SolverStartMessage,
   type SolverWorkerRequest,
   type SolverWorkerResponse,
@@ -183,6 +184,7 @@ export class SynchronousSolverTransport extends SubscribableSolverTransport {
         },
         shouldCancel: () => run.cancelled || sharedCancelled(),
       });
+      const distinctLayoutIds = solverDistinctLayoutIds(request, result);
       sequence += 1;
       this.dispatch({
         protocolVersion: SOLVER_WORKER_PROTOCOL_VERSION,
@@ -190,6 +192,7 @@ export class SynchronousSolverTransport extends SubscribableSolverTransport {
         runId: request.runId,
         sequence,
         result,
+        ...(distinctLayoutIds ? { distinctLayoutIds } : {}),
       });
     } catch (error) {
       sequence += 1;

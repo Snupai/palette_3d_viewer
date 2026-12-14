@@ -2,6 +2,7 @@ import { solveLayer } from "~/domain/solver/solve";
 import {
   SOLVER_WORKER_PROTOCOL_VERSION,
   serializeSolverError,
+  solverDistinctLayoutIds,
   type SolverWorkerRequest,
   type SolverWorkerResponse,
 } from "~/workers/solverProtocol";
@@ -59,8 +60,14 @@ workerScope.addEventListener("message", (event) => {
         cancelledRunIds.has(request.runId) ||
         sharedCancellationWasRequested(request),
     });
+    const distinctLayoutIds = solverDistinctLayoutIds(request, result);
     sequence += 1;
-    post({ type: "complete", sequence, result });
+    post({
+      type: "complete",
+      sequence,
+      result,
+      ...(distinctLayoutIds ? { distinctLayoutIds } : {}),
+    });
   } catch (error) {
     sequence += 1;
     post({
