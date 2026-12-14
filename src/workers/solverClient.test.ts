@@ -378,12 +378,13 @@ describe("distinct layout selection behind the client", () => {
     client.dispose();
   });
 
-  it("skips the selection when disabled", () => {
+  it("skips the selection when disabled", async () => {
     const transport = new FakeSolverTransport();
     const client = new LayerSolverClient({ transport });
-    client.run(input, { layoutSelection: false });
+    const run = client.run(input, { layoutSelection: false });
     expect(transport.requests[0]).not.toHaveProperty("layoutSelection");
     client.dispose();
+    await expect(run.result).rejects.toMatchObject({ reason: "disposed" });
   });
 
   it("delivers the same ids as a UI-thread selection, also for an appended run", async () => {

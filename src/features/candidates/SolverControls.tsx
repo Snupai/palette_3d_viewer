@@ -783,6 +783,9 @@ export function SolverControls({
       includeSymmetryVariants,
       generatorScope: "legacy",
       progressBatchSize: 25,
+      // The worker selects distinct layouts over first + this run, so the
+      // merged list does not need a main-thread pass.
+      layoutSelection: { appendTo: first },
       onProgress: ({ runId, progress: nextProgress }) => {
         if (
           generationRef.current === generation &&
