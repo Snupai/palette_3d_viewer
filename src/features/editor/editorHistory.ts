@@ -29,6 +29,12 @@ export type ProjectEditorHistoryState = {
 
 export type ProjectEditorHistoryAction =
   | { type: "execute"; command: ProjectEditorCommand }
+  /**
+   * Commands applied in order as one history entry (coalesced key-repeat
+   * nudges). Present, error and description end up exactly as if each was
+   * executed on its own; a single command equals `execute`.
+   */
+  | { type: "execute-batch"; commands: readonly ProjectEditorCommand[] }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "reset-to-original" }
@@ -132,6 +138,27 @@ export function projectEditorHistoryReducer(
           diagnostics: [],
         };
       }
+    }
+    case "execute-batch": {
+      // Run each command like `execute`, then fold the entries they pushed
+      // into one: undo returns to the state before the whole batch.
+      let next = state;
+      let changes = 0;
+      for (const command of action.commands) {
+        const previous = next.present;
+        next = projectEditorHistoryReducer(next, { type: "execute", command });
+        if (next.present !== previous) changes += 1;
+      }
+      if (changes <= 1) return next;
+      const last = next.past.at(-1)!;
+      return {
+        ...next,
+        past: pushEntry(state.past, {
+          project: state.present,
+          description: last.description,
+          mode: last.mode,
+        }),
+      };
     }
     case "undo": {
       const previous = state.past.at(-1);

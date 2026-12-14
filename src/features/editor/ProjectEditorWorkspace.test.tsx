@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -398,6 +399,44 @@ describe("ProjectEditorWorkspace pattern interaction", () => {
     expect(screen.getByRole("heading", { name: "Pattern 1" })).toBeTruthy();
     // Without saved grips the model proposes two provisional grips.
     expect(screen.getByText("4 Pakete · 2 Griffe")).toBeTruthy();
+  });
+
+  it("commits held arrow-key nudges once per frame as one undo step", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    try {
+      renderEditor();
+      selectPlacement("p4");
+      const xInput = screen.getByLabelText<HTMLInputElement>("Position X");
+      const canvas = document.querySelector<SVGSVGElement>(
+        'svg[role="application"]',
+      )!;
+      const undo = screen.getByRole("button", { name: "Rückgängig" });
+      expect(xInput.value).toBe("150");
+
+      // A single press runs at once.
+      fireEvent.keyDown(canvas, { key: "ArrowRight" });
+      expect(xInput.value).toBe("151");
+      // Repeats within the same frame wait for it and commit together.
+      fireEvent.keyDown(canvas, { key: "ArrowRight", repeat: true });
+      fireEvent.keyDown(canvas, { key: "ArrowRight", repeat: true });
+      expect(xInput.value).toBe("151");
+      act(() => frames.shift()!(0));
+      expect(xInput.value).toBe("153");
+      // Nothing queued: the next frame ends the coalescing window.
+      act(() => frames.shift()!(0));
+      expect(frames).toHaveLength(0);
+
+      fireEvent.click(undo);
+      expect(xInput.value).toBe("151");
+      fireEvent.click(undo);
+      expect(xInput.value).toBe("150");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("shows a rejected command as an alert and keeps the typed position", () => {

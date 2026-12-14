@@ -24,9 +24,8 @@ import {
   activeEditorPattern,
   activeEditorSolution,
   previewGripFromSelection,
-  projectEditorOrderModel,
+  projectEditorModel,
   suggestProjectEditorOrder,
-  validateProjectEditor,
   type ProjectEditorCommand,
 } from "~/features/editor/editorModel";
 import { InterlayerPanel } from "~/features/editor/InterlayerPanel";
@@ -62,6 +61,15 @@ function isTextControl(target: EventTarget | null): boolean {
 function sameProject(left: Project, right: Project): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
+
+const requestNudgeFrame = (callback: () => void): number =>
+  typeof requestAnimationFrame === "function"
+    ? requestAnimationFrame(callback)
+    : (setTimeout(callback, 16) as unknown as number);
+const cancelNudgeFrame = (handle: number) =>
+  typeof cancelAnimationFrame === "function"
+    ? cancelAnimationFrame(handle)
+    : clearTimeout(handle);
 
 function positiveStep(value: string, fallback: number): number {
   const parsed = Number(value);
@@ -102,6 +110,8 @@ export function ProjectEditorWorkspace({
   const pendingSaveRef = useRef<{ submitted: Project } | null>(null);
   const historyRef = useRef(history);
   const placementNumber = useRef(0);
+  const nudgeQueueRef = useRef<ProjectEditorCommand[]>([]);
+  const nudgeFrameRef = useRef<number | null>(null);
 
   useEffect(() => {
     historyRef.current = history;
@@ -122,6 +132,7 @@ export function ProjectEditorWorkspace({
       return;
     }
     loadedProjectRef.current = project;
+    nudgeQueueRef.current = [];
     dispatch({ type: "replace", project });
     setSelectedPatternId(null);
     setSelectedPlacementIds(new Set());
@@ -170,22 +181,19 @@ export function ProjectEditorWorkspace({
     );
   }, [pattern]);
 
-  const orderModel = useMemo(
+  // One pass per edit: the order view and the diagnostics share grips,
+  // dependencies and order instead of deriving them twice.
+  const editorModel = useMemo(
     () =>
-      solution && pattern
-        ? projectEditorOrderModel(history.present, solution.id, pattern.id)
-        : null,
-    [history.present, pattern, solution],
-  );
-  const diagnostics = useMemo(
-    () =>
-      validateProjectEditor(
+      projectEditorModel(
         history.present,
         solution?.id ?? null,
         pattern?.id ?? null,
       ),
     [history.present, pattern?.id, solution?.id],
   );
+  const orderModel = solution && pattern ? editorModel.orderModel : null;
+  const diagnostics = editorModel.diagnostics;
   const robotDiagnostics = materialization.diagnostics.filter(({ phase }) =>
     [
       "resources",
@@ -247,9 +255,47 @@ export function ProjectEditorWorkspace({
   );
 
   const editsLocked = Boolean(saveButton?.disabledReason);
+  // Nudges that arrive while a frame is pending (held arrow key, or key
+  // repeats queued behind a slow render) are committed together at the next
+  // frame as one history entry. The first nudge of a frame runs at once, so
+  // a single press still is its own command and undo step.
+  const flushNudges = () => {
+    const commands = nudgeQueueRef.current;
+    nudgeQueueRef.current = [];
+    if (commands.length > 0) dispatch({ type: "execute-batch", commands });
+  };
+  useEffect(
+    () => () => {
+      if (nudgeFrameRef.current !== null) {
+        cancelNudgeFrame(nudgeFrameRef.current);
+      }
+    },
+    [],
+  );
+  const scheduleNudgeFrame = () => {
+    nudgeFrameRef.current = requestNudgeFrame(() => {
+      nudgeFrameRef.current = null;
+      if (nudgeQueueRef.current.length === 0) return;
+      flushNudges();
+      // Keep coalescing while the key is still repeating.
+      scheduleNudgeFrame();
+    });
+  };
   const execute = (command: ProjectEditorCommand) => {
     if (editsLocked) return;
+    flushNudges();
     dispatch({ type: "execute", command });
+    setSaveError(null);
+    setStatus(null);
+  };
+  const executeNudge = (command: ProjectEditorCommand) => {
+    if (editsLocked) return;
+    if (nudgeFrameRef.current === null) {
+      dispatch({ type: "execute", command });
+      scheduleNudgeFrame();
+    } else {
+      nudgeQueueRef.current.push(command);
+    }
     setSaveError(null);
     setStatus(null);
   };
@@ -284,16 +330,27 @@ export function ProjectEditorWorkspace({
     execute({ type: "insert-placement", ...base, placementId, orientation });
     setSelectedPlacementIds(new Set([placementId]));
   };
-  const move = (deltaMm: { x: number; y: number }, ids?: readonly string[]) => {
+  const moveCommand = (
+    deltaMm: { x: number; y: number },
+    ids?: readonly string[],
+  ): ProjectEditorCommand | null => {
     const base = patternBase();
     const placementIds = ids ?? [...effectiveSelection];
-    if (!base || placementIds.length === 0) return;
-    execute({
+    if (!base || placementIds.length === 0) return null;
+    return {
       type: "move-placements",
       ...base,
       placementIds: [...placementIds],
       deltaMm,
-    });
+    };
+  };
+  const move = (deltaMm: { x: number; y: number }, ids?: readonly string[]) => {
+    const command = moveCommand(deltaMm, ids);
+    if (command) execute(command);
+  };
+  const nudge = (deltaMm: { x: number; y: number }) => {
+    const command = moveCommand(deltaMm);
+    if (command) executeNudge(command);
   };
   const rotate = () => {
     const base = patternBase();
@@ -397,6 +454,7 @@ export function ProjectEditorWorkspace({
     if (dirty && !window.confirm(t("editor.confirmDiscard"))) {
       return;
     }
+    nudgeQueueRef.current = [];
     dispatch({ type: "discard" });
     setSelectedPlacementIds(new Set());
     setSaveError(null);
@@ -410,11 +468,13 @@ export function ProjectEditorWorkspace({
     const key = event.key.toLocaleLowerCase();
     if (modifier && key === "z") {
       event.preventDefault();
+      flushNudges();
       dispatch({ type: event.shiftKey ? "redo" : "undo" });
       return;
     }
     if (modifier && key === "y") {
       event.preventDefault();
+      flushNudges();
       dispatch({ type: "redo" });
       return;
     }
@@ -537,7 +597,10 @@ export function ProjectEditorWorkspace({
             type="button"
             className="ui-btn"
             disabled={history.past.length === 0 || saving}
-            onClick={() => dispatch({ type: "undo" })}
+            onClick={() => {
+              flushNudges();
+              dispatch({ type: "undo" });
+            }}
           >
             {t("editor.undo")}
           </button>
@@ -545,7 +608,10 @@ export function ProjectEditorWorkspace({
             type="button"
             className="ui-btn"
             disabled={history.future.length === 0 || saving}
-            onClick={() => dispatch({ type: "redo" })}
+            onClick={() => {
+              flushNudges();
+              dispatch({ type: "redo" });
+            }}
           >
             {t("editor.redo")}
           </button>
@@ -553,7 +619,10 @@ export function ProjectEditorWorkspace({
             type="button"
             className="ui-btn"
             disabled={!projectEditorCanReset(history) || saving}
-            onClick={() => dispatch({ type: "reset-to-original" })}
+            onClick={() => {
+              flushNudges();
+              dispatch({ type: "reset-to-original" });
+            }}
           >
             {t("editor.resetOriginal")}
           </button>
@@ -701,7 +770,7 @@ export function ProjectEditorWorkspace({
               coarseStepMm={positiveStep(coarseStepDraft, 10)}
               onSelectionChange={(ids) => setSelectedPlacementIds(new Set(ids))}
               onMoveSelection={(deltaMm, ids) => move(deltaMm, ids)}
-              onNudgeSelection={(deltaMm) => move(deltaMm)}
+              onNudgeSelection={nudge}
               onDeleteSelection={remove}
               onRotateSelection={rotate}
               onFlipPlacements={flipLabel}

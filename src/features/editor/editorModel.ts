@@ -1945,11 +1945,10 @@ export function projectEditorOrderModel(
   const orderIndexByGripId = new Map(
     workingOrder.map((gripId, index) => [gripId, index]),
   );
+  const assignments = assignmentsByGrip(workingPattern);
   const groups: ProjectEditorGroup[] = workingPattern.grips.map(
     (grip, index) => {
-      const placements = workingPattern.placements.filter(
-        (placement) => placement.gripId === grip.id,
-      );
+      const placements = assignments.get(grip.id) ?? [];
       const orderIndex = orderIndexByGripId.get(grip.id) ?? index;
       return {
         id: grip.id,
@@ -2190,11 +2189,23 @@ export function validateProjectPattern(
   return diagnostics;
 }
 
-export function validateProjectEditor(
+export type ProjectEditorModel = {
+  /** Null when the solution or pattern cannot be resolved. */
+  orderModel: ProjectEditorOrderModel | null;
+  /** Same list as `validateProjectEditor` for the same arguments. */
+  diagnostics: ProjectEditorDiagnostic[];
+};
+
+/**
+ * Order model and editor diagnostics from one pass: grips, dependencies,
+ * order and pattern diagnostics are derived once per edit instead of once for
+ * the order view and again for validation.
+ */
+export function projectEditorModel(
   project: Project,
   solutionId: string | null = project.activeSolutionId,
   patternId?: string | null,
-): ProjectEditorDiagnostic[] {
+): ProjectEditorModel {
   const parsed = projectSchema.safeParse(project);
   const diagnostics: ProjectEditorDiagnostic[] = parsed.success
     ? []
@@ -2204,52 +2215,67 @@ export function validateProjectEditor(
         message: `${issue.path.join(".") || "project"}: ${issue.message}`,
       }));
   if (!solutionId) {
-    return [
-      ...diagnostics,
-      {
-        severity: "error",
-        code: "missing-active-solution",
-        message: "The project has no active solution.",
-      },
-    ];
+    return {
+      orderModel: null,
+      diagnostics: [
+        ...diagnostics,
+        {
+          severity: "error",
+          code: "missing-active-solution",
+          message: "The project has no active solution.",
+        },
+      ],
+    };
   }
   const solution = project.solutions.find(({ id }) => id === solutionId);
   if (!solution) {
-    return [
-      ...diagnostics,
-      {
-        severity: "error",
-        code: "missing-active-solution",
-        message: `Project solution "${solutionId}" does not exist.`,
-      },
-    ];
+    return {
+      orderModel: null,
+      diagnostics: [
+        ...diagnostics,
+        {
+          severity: "error",
+          code: "missing-active-solution",
+          message: `Project solution "${solutionId}" does not exist.`,
+        },
+      ],
+    };
   }
   const pattern =
     solution.patterns.find(({ id }) => id === patternId) ??
     solution.patterns[0] ??
     null;
   if (!pattern) {
-    return [
-      ...diagnostics,
-      {
-        severity: "error",
-        code: "missing-pattern",
-        message: "The active solution has no editable layer pattern.",
-      },
-    ];
+    return {
+      orderModel: null,
+      diagnostics: [
+        ...diagnostics,
+        {
+          severity: "error",
+          code: "missing-pattern",
+          message: "The active solution has no editable layer pattern.",
+        },
+      ],
+    };
   }
   const orderModel = projectEditorOrderModel(project, solution.id, pattern.id);
-  return [
-    ...diagnostics,
-    ...orderModel.diagnostics.filter(
-      (diagnostic, index, values) =>
-        values.findIndex(
-          (candidate) =>
-            candidate.code === diagnostic.code &&
-            candidate.message === diagnostic.message,
-        ) === index,
-    ),
-  ];
+  // First occurrence of each code + message wins.
+  const seen = new Set<string>();
+  for (const diagnostic of orderModel.diagnostics) {
+    const key = `${diagnostic.code}\u0000${diagnostic.message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    diagnostics.push(diagnostic);
+  }
+  return { orderModel, diagnostics };
+}
+
+export function validateProjectEditor(
+  project: Project,
+  solutionId: string | null = project.activeSolutionId,
+  patternId?: string | null,
+): ProjectEditorDiagnostic[] {
+  return projectEditorModel(project, solutionId, patternId).diagnostics;
 }
 
 /**

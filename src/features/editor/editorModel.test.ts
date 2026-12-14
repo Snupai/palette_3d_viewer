@@ -23,11 +23,13 @@ import {
   createProjectEditorFlow,
   placementIdsInMarquee,
   previewGripFromSelection,
+  projectEditorModel,
   projectEditorOrderModel,
   suggestProjectEditorOrder,
   selectionCenteringDelta,
   stepProjectEditorFlow,
   type ProjectEditorCommand,
+  validateProjectEditor,
   validateProjectPattern,
 } from "~/features/editor/editorModel";
 import {
@@ -2206,4 +2208,118 @@ describe("deck interlayer command provenance", () => {
       );
     },
   );
+});
+
+describe("combined editor model", () => {
+  it("builds order and diagnostics in one pass, equal to the separate calls", () => {
+    const imported = importedGripProject();
+    const hazardous = projectSchema.parse({
+      ...imported,
+      package: { ...imported.package, dangerousGoods: true },
+    });
+    const model = projectEditorModel(hazardous, "solution-1", "pattern-1");
+    expect(model.orderModel).toEqual(
+      projectEditorOrderModel(hazardous, "solution-1", "pattern-1"),
+    );
+    expect(model.diagnostics).toEqual(
+      validateProjectEditor(hazardous, "solution-1", "pattern-1"),
+    );
+    expect(model.orderModel?.order).toEqual(["g1", "g2"]);
+    expect(
+      model.diagnostics.map(({ code, side }) => [code, side ?? null]),
+    ).toEqual([
+      ["dangerous-goods-side", "right"],
+      ["dangerous-goods-side", "top"],
+      ["dangerous-goods-side", "left"],
+      ["dangerous-goods-no-label", "bottom"],
+      ["dangerous-goods-no-label", "right"],
+      ["dangerous-goods-no-label", "left"],
+    ]);
+  });
+
+  it("groups ungrouped packages once and reports a missing solution without an order", () => {
+    const project = editorProject();
+    const model = projectEditorModel(project, "solution-1", "pattern-1");
+    expect(
+      model.orderModel?.groups.map(({ placementIds }) => placementIds),
+    ).toEqual(
+      projectEditorOrderModel(project, "solution-1", "pattern-1").groups.map(
+        ({ placementIds }) => placementIds,
+      ),
+    );
+    expect(model.orderModel?.unassignedPlacementIds).toEqual([]);
+    expect(model.diagnostics).toEqual([]);
+    expect(projectEditorModel(project, "missing", "pattern-1")).toEqual({
+      orderModel: null,
+      diagnostics: [
+        {
+          severity: "error",
+          code: "missing-active-solution",
+          message: 'Project solution "missing" does not exist.',
+        },
+      ],
+    });
+  });
+});
+
+describe("coalesced editor commands", () => {
+  const nudge = (placementIds: string[], x: number): ProjectEditorCommand => ({
+    type: "move-placements",
+    mode: "pattern",
+    solutionId: "solution-1",
+    patternId: "pattern-1",
+    placementIds,
+    deltaMm: { x, y: 0 },
+  });
+
+  it("ends a batch exactly like single commands but as one undo step", () => {
+    const start = createProjectEditorHistory(editorProject());
+    const commands = [
+      nudge(["p4"], 1),
+      nudge(["p4"], 1),
+      nudge(["p1"], -1),
+      nudge(["p4"], 1),
+    ];
+    const sequential = commands.reduce(
+      (state, command) =>
+        projectEditorHistoryReducer(state, { type: "execute", command }),
+      start,
+    );
+    const batched = projectEditorHistoryReducer(start, {
+      type: "execute-batch",
+      commands,
+    });
+    expect(sequential.past).toHaveLength(3);
+    expect(batched.present).toEqual(sequential.present);
+    expect(batched.error).toBe(sequential.error);
+    expect(batched.lastDescription).toBe(sequential.lastDescription);
+    expect(
+      pattern(batched.present).placements.find(({ id }) => id === "p4")
+        ?.positionMm,
+    ).toEqual({ x: 153, y: 150 });
+    expect(batched.past).toEqual([
+      {
+        project: start.present,
+        description: "Move 1 package(s)",
+        mode: "pattern",
+      },
+    ]);
+    const undone = projectEditorHistoryReducer(batched, { type: "undo" });
+    expect(undone.present).toBe(start.present);
+  });
+
+  it("treats a batch of one command like execute", () => {
+    const start = createProjectEditorHistory(editorProject());
+    expect(
+      projectEditorHistoryReducer(start, {
+        type: "execute-batch",
+        commands: [nudge(["p4"], 1)],
+      }),
+    ).toEqual(
+      projectEditorHistoryReducer(start, {
+        type: "execute",
+        command: nudge(["p4"], 1),
+      }),
+    );
+  });
 });
