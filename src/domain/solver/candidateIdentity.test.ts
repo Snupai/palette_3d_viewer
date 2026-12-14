@@ -153,3 +153,55 @@ describe("candidate identity contracts", () => {
     );
   });
 });
+
+describe("compact candidate ids", () => {
+  it("pins FNV-1a-64 ids for multi-byte, unknown, and empty inputs", () => {
+    const gripId = "grip-ü→😀";
+    const candidate: CandidateIdentityInput = {
+      placements: [
+        {
+          sequence: 1,
+          positionMm: { x: 450, y: 100 },
+          rotation: 90,
+          labelSide: "top",
+          gripId,
+        },
+        {
+          sequence: 0,
+          positionMm: { x: 150, y: -0 },
+          rotation: 0,
+          labelSide: null,
+          gripId,
+        },
+        { positionMm: { x: 150, y: 300 }, rotation: 180, gripId: null },
+      ],
+      grips: [
+        {
+          id: gripId,
+          sequence: 0,
+          pickX: 300,
+          pickY: -100,
+          pickRotation: 0,
+          x: 300,
+          y: 100,
+          rotation: 0,
+          numPackages: 2,
+          dx: 1,
+          dy: -1,
+        },
+      ],
+    };
+
+    expect([
+      createCandidateId(candidate),
+      createCandidateGeometryId(candidate),
+      createCandidateId({ placements: [] }),
+      createCandidateGeometryId({ placements: [] }),
+    ]).toEqual([
+      "candidate-v1-ef52580847b7af20",
+      "geometry-v1-7d0d9ef3f9f911db",
+      "candidate-v1-c7c7a922097cba2f",
+      "geometry-v1-89b3e43f4155291d",
+    ]);
+  });
+});
