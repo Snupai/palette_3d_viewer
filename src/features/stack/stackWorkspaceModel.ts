@@ -17,6 +17,7 @@ import {
   type StackCompositionMode,
   type StackInterlayerRules,
   type StackLayerTransform,
+  type StackPattern,
 } from "~/domain/stack";
 import { updateProject } from "~/domain/project/projectFactory";
 
@@ -192,6 +193,92 @@ function stackPallet(project: Project) {
     : null;
 }
 
+/**
+ * Candidates grouped by pattern ref, per candidate array. Arrays are replaced
+ * (not mutated) on every solver update, so identity is a safe key.
+ */
+const candidatesByRefCache = new WeakMap<
+  readonly SolverCandidate[],
+  ReadonlyMap<string, readonly { candidate: SolverCandidate; index: number }[]>
+>();
+
+function candidatesByRef(
+  candidates: readonly SolverCandidate[],
+): ReadonlyMap<
+  string,
+  readonly { candidate: SolverCandidate; index: number }[]
+> {
+  const cached = candidatesByRefCache.get(candidates);
+  if (cached) return cached;
+  const byRef = new Map<
+    string,
+    { candidate: SolverCandidate; index: number }[]
+  >();
+  candidates.forEach((candidate, index) => {
+    const ref = candidatePatternRef(candidate);
+    const group = byRef.get(ref);
+    if (group) group.push({ candidate, index });
+    else byRef.set(ref, [{ candidate, index }]);
+  });
+  candidatesByRefCache.set(candidates, byRef);
+  return byRef;
+}
+
+/**
+ * Candidate → stack pattern conversions per solver input. Candidates and
+ * inputs are immutable, and the conversion depends on nothing else, so a
+ * background append or a candidate switch reuses earlier conversions.
+ */
+const stackPatternCache = new WeakMap<
+  LayerSolverInput,
+  WeakMap<SolverCandidate, StackPattern>
+>();
+
+export function stackPatternForCandidate(
+  candidate: SolverCandidate,
+  solverInput: LayerSolverInput,
+): StackPattern {
+  let byCandidate = stackPatternCache.get(solverInput);
+  if (!byCandidate) {
+    byCandidate = new WeakMap();
+    stackPatternCache.set(solverInput, byCandidate);
+  }
+  const cached = byCandidate.get(candidate);
+  if (cached) return cached;
+  const pattern = stackPatternFromSolverCandidate(candidate, {
+    transformFrameMm: solverInput.generationBoundsMm ?? solverInput.envelopeMm,
+    labelOrientationPolicy: solverLabelOrientationPolicy(solverInput),
+  });
+  byCandidate.set(candidate, pattern);
+  return pattern;
+}
+
+/** Pattern refs the materialized stack can reach: layers, then the special top layer. */
+export function referencedPatternRefs(state: StackWorkspaceState): string[] {
+  const refs = new Set(state.layers.map(({ patternRef }) => patternRef));
+  if (state.specialTopEnabled && state.specialTopPatternRef) {
+    refs.add(state.specialTopPatternRef);
+  }
+  return [...refs];
+}
+
+/**
+ * Stack patterns for the referenced candidates only, in candidate order.
+ * Duplicate candidate ids stay duplicated so materialization still reports
+ * them; unknown refs are left out and surface as missing patterns.
+ */
+export function referencedStackPatterns(
+  candidates: readonly SolverCandidate[],
+  solverInput: LayerSolverInput,
+  state: StackWorkspaceState,
+): StackPattern[] {
+  const byRef = candidatesByRef(candidates);
+  return referencedPatternRefs(state)
+    .flatMap((ref) => byRef.get(ref) ?? [])
+    .sort((left, right) => left.index - right.index)
+    .map(({ candidate }) => stackPatternForCandidate(candidate, solverInput));
+}
+
 export function materializeStackWorkspace(
   project: Project,
   candidates: readonly SolverCandidate[],
@@ -206,13 +293,7 @@ export function materializeStackWorkspace(
       selectedPalletStationId: project.selectedPalletStationId,
       availableMaterialResourceIds: null,
     },
-    patterns: candidates.map((candidate) =>
-      stackPatternFromSolverCandidate(candidate, {
-        transformFrameMm:
-          solverInput.generationBoundsMm ?? solverInput.envelopeMm,
-        labelOrientationPolicy: solverLabelOrientationPolicy(solverInput),
-      }),
-    ),
+    patterns: referencedStackPatterns(candidates, solverInput, state),
     layers: state.layers,
     interlayers: stackInterlayerRules(state),
     specialTopLayer: specialTopLayer(state),
@@ -333,8 +414,6 @@ export function projectWithPersistedStack(
     }
   });
 
-  const transformFrameMm =
-    solverInput.generationBoundsMm ?? solverInput.envelopeMm;
   const patternIdByVariant = new Map<string, string>();
   const patterns = [...usedVariants.entries()].map(
     ([variantKey, { patternRef, transform }], index) => {
@@ -347,10 +426,7 @@ export function projectWithPersistedStack(
 
       const patternId = projectPatternId(candidate, transform, index);
       const transformed = transformStackPattern(
-        stackPatternFromSolverCandidate(candidate, {
-          transformFrameMm,
-          labelOrientationPolicy: solverLabelOrientationPolicy(solverInput),
-        }),
+        stackPatternForCandidate(candidate, solverInput),
         transform,
         project.package.dimensionsMm,
         project.package.inletOrientation,
