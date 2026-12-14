@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { appendSolverResult } from "~/domain/solver/appendResult";
+import { selectDistinctCandidateLayouts } from "~/features/candidates/candidateListModel";
 import {
   PRODUCTION_REGION_SEARCH_BUDGET,
   solveLayer,
 } from "~/domain/solver/solve";
-import type { LayerSolverInput, SolverProgress } from "~/domain/solver/types";
+import type {
+  LayerSolverInput,
+  SolverProgress,
+  SolverResult,
+} from "~/domain/solver/types";
 import {
   LayerSolverClient,
   SolverRunCancelledError,
@@ -11,6 +17,7 @@ import {
 } from "~/workers/solverClient";
 import {
   SOLVER_WORKER_PROTOCOL_VERSION,
+  type SolverCompleteMessage,
   type SolverWorkerRequest,
   type SolverWorkerResponse,
 } from "~/workers/solverProtocol";
@@ -335,6 +342,87 @@ describe("SynchronousSolverTransport fallback", () => {
       client.dispose();
     },
   );
+});
+
+describe("distinct layout selection behind the client", () => {
+  const packageSize = input.package.dimensionsMm;
+  const freshIds = (candidates: SolverResult["candidates"]) =>
+    selectDistinctCandidateLayouts(
+      structuredClone(candidates),
+      packageSize,
+    ).map(({ id }) => id);
+
+  it("requests the selection by default and serves the worker's ids", async () => {
+    const transport = new FakeSolverTransport();
+    const client = new LayerSolverClient({
+      transport,
+      createRunId: () => "layout-run",
+    });
+    const run = client.run(input);
+    expect(transport.requests[0]).toMatchObject({
+      type: "start",
+      layoutSelection: {},
+    });
+
+    const result = structuredClone(completedResult);
+    // Deliberately only the best candidate: the UI must not recompute.
+    transport.emit({
+      ...(completeMessage(run.runId, 1) as SolverCompleteMessage),
+      result,
+      distinctLayoutIds: [result.candidates[0]!.id],
+    });
+    await expect(run.result).resolves.toBe(result);
+    expect(
+      selectDistinctCandidateLayouts(result.candidates, packageSize),
+    ).toEqual([result.candidates[0]]);
+    client.dispose();
+  });
+
+  it("skips the selection when disabled", () => {
+    const transport = new FakeSolverTransport();
+    const client = new LayerSolverClient({ transport });
+    client.run(input, { layoutSelection: false });
+    expect(transport.requests[0]).not.toHaveProperty("layoutSelection");
+    client.dispose();
+  });
+
+  it("delivers the same ids as a UI-thread selection, also for an appended run", async () => {
+    const transport = new SynchronousSolverTransport();
+    const responses: SolverWorkerResponse[] = [];
+    transport.subscribe((message) => responses.push(message));
+    const client = new LayerSolverClient({ transport });
+
+    const first = await client.solve(input, {
+      includeSymmetryVariants: false,
+      generatorScope: "block-plan",
+    });
+    const later = await client.solve(input, {
+      includeSymmetryVariants: false,
+      generatorScope: "legacy",
+      layoutSelection: { appendTo: first },
+    });
+    const [firstComplete, laterComplete] = responses.filter(
+      (message): message is SolverCompleteMessage =>
+        message.type === "complete",
+    );
+    const merged = appendSolverResult(first, later);
+
+    expect(first.candidates).toHaveLength(2);
+    expect(merged.candidates).toHaveLength(19);
+    expect(firstComplete!.distinctLayoutIds).toEqual(
+      freshIds(first.candidates),
+    );
+    expect(laterComplete!.distinctLayoutIds).toHaveLength(10);
+    expect(laterComplete!.distinctLayoutIds).toEqual(
+      freshIds(merged.candidates),
+    );
+    expect(
+      selectDistinctCandidateLayouts(merged.candidates, packageSize).map(
+        ({ id }) => id,
+      ),
+    ).toEqual(laterComplete!.distinctLayoutIds);
+    client.dispose();
+  });
 });
 
 describe("ResilientSolverTransport", () => {
