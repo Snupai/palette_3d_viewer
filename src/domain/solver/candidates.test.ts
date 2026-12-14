@@ -1,3 +1,5 @@
+// @vitest-environment node
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { deriveGripDeltasForPlacementOrder } from "~/domain/gripDependencies";
 import { finalizeGeneratedCandidates } from "~/domain/solver/candidates";
@@ -249,4 +251,82 @@ describe("candidate topology preferences", () => {
       ),
     ).toEqual([]);
   });
+});
+
+describe("candidate finalization output pin", () => {
+  // Pins the complete solver output (ids, fingerprints, grips, ranking,
+  // provenance, exclusions) so finalization speedups cannot change results.
+  const input: LayerSolverInput = {
+    package: {
+      shape: "cuboid",
+      dimensionsMm: { length: 100, width: 50 },
+      clearanceMm: 0,
+    },
+    physicalPalletBoundsMm: { minX: 0, minY: 0, maxX: 300, maxY: 200 },
+    envelopeMm: { minX: 0, minY: 0, maxX: 300, maxY: 200 },
+    generationBoundsMm: { minX: 0, minY: 0, maxX: 300, maxY: 200 },
+    constraints: {
+      allowedRotations: [0, 90, 180, 270],
+      unrotatedPackageLabelSide: "right",
+      maxCandidatesPerGenerator: 20,
+    },
+  };
+  const digest = (value: unknown) =>
+    createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+  it.each([
+    [
+      "pallet-symmetry",
+      false,
+      143,
+      "candidate-v1-00c3bda9a1efe4a2",
+      "geometry-v1-cba462a74ad3e6f4",
+      "ba70c48aeb534c6bf18809a13acd9436dada751202e028cbae2d684618242d99",
+    ],
+    [
+      "identity",
+      false,
+      192,
+      "candidate-v1-00c3bda9a1efe4a2",
+      "geometry-v1-cba462a74ad3e6f4",
+      "b973c75668525046b4c7a0317b4f4c3c105779281093fd86c91660560c4ed036",
+    ],
+    [
+      "pallet-symmetry",
+      true,
+      143,
+      "candidate-v1-04d82d27a3108b6b",
+      "geometry-v1-8991ed7f0a169011",
+      "99faa090ebbdbc4c81e9fd06f271300eb8fbcc4ad05ba89a8ff576ac36f80b16",
+    ],
+    [
+      "identity",
+      true,
+      192,
+      "candidate-v1-04d82d27a3108b6b",
+      "geometry-v1-8991ed7f0a169011",
+      "84a9e55881b371f54ec230af0bb8318a62f4632615ac03a9f67acd7956f25501",
+    ],
+  ] as const)(
+    "keeps %s output (dangerous goods: %s) byte-identical",
+    (
+      candidateEquivalence,
+      dangerousGoods,
+      candidateCount,
+      firstId,
+      firstGeometryId,
+      resultDigest,
+    ) => {
+      const result = solveLayer(
+        { ...input, constraints: { ...input.constraints, dangerousGoods } },
+        { candidateEquivalence },
+      );
+      expect([
+        result.candidates.length,
+        result.candidates[0]?.id,
+        result.candidates[0]?.geometryId,
+        digest(result),
+      ]).toEqual([candidateCount, firstId, firstGeometryId, resultDigest]);
+    },
+  );
 });
