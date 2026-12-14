@@ -12,7 +12,10 @@ import type { LoadedGripperModel } from "~/components/rob-viewer/gripperLoader";
 import type { LoadedRobotCell } from "~/components/rob-viewer/robotCellLoader";
 import type { ViewerEquipmentController } from "~/components/rob-viewer/sceneEquipment";
 import type { ViewerHighlighter } from "~/components/rob-viewer/sceneHighlight";
-import type { ViewerAnimationLoop } from "~/components/rob-viewer/viewerAnimationLoop";
+import type {
+  ViewerAnimationLoop,
+  ViewerAnimationLoopOptions,
+} from "~/components/rob-viewer/viewerAnimationLoop";
 import type {
   BoxSelection,
   BuiltViewerScene,
@@ -446,6 +449,100 @@ describe("viewer scene controller cleanup", () => {
 
     expect(sceneDisposals[1]).toHaveBeenCalledTimes(1);
     expect(highlighterDisposals[1]).toHaveBeenCalledTimes(1);
+    container.remove();
+  });
+
+  it("renders on demand: control changes, damping and scene updates request frames", () => {
+    const container = document.createElement("div");
+    Object.defineProperties(container, {
+      clientWidth: { configurable: true, value: 640 },
+      clientHeight: { configurable: true, value: 480 },
+    });
+    document.body.appendChild(container);
+
+    const render = vi.fn();
+    const renderer: ViewerRenderer = {
+      domElement: document.createElement("canvas"),
+      setSize: vi.fn(),
+      setPixelRatio: vi.fn(),
+      setClearColor: vi.fn(),
+      render,
+      dispose: vi.fn(),
+    };
+    const changeListeners = new Set<() => void>();
+    const update = vi.fn<() => boolean>(() => false);
+    const controls: ViewerControls = {
+      enabled: true,
+      enableDamping: false,
+      dampingFactor: 0,
+      screenSpacePanning: false,
+      maxDistance: 0,
+      target: new THREE.Vector3(),
+      update,
+      addEventListener: (_type, listener) => changeListeners.add(listener),
+      removeEventListener: (_type, listener) =>
+        changeListeners.delete(listener),
+      dispose: vi.fn(),
+    };
+    let loopOptions: ViewerAnimationLoopOptions | null = null;
+    const requestRender = vi.fn();
+    const createAnimationLoop = (options: ViewerAnimationLoopOptions) => {
+      loopOptions = options;
+      return { start: vi.fn(), requestRender, stop: vi.fn() };
+    };
+
+    const controller = createViewerSceneController({
+      container,
+      getOnBoxSelect: () => undefined,
+      dependencies: {
+        createRenderer: () => renderer,
+        createControls: () => controls,
+        buildScene: (): BuiltViewerScene => ({
+          root: new THREE.Group(),
+          bounds: null,
+          layerRenders: [],
+          interlayerRenders: [],
+          layerLabels: [],
+          pickEntries: [],
+          setSimulationState: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createAnimationLoop,
+        loadGripper: () => new Promise<LoadedGripperModel>(() => undefined),
+        createResizeObserver: () => ({ observe: vi.fn(), disconnect: vi.fn() }),
+        window: {
+          devicePixelRatio: 1,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        },
+      },
+    });
+    controller.setData(palletData());
+    expect(changeListeners.size).toBe(1);
+
+    // A frame reports motion only while OrbitControls damping still moves.
+    update.mockReturnValueOnce(true);
+    expect(loopOptions!.onFrame(16)).toBe(true);
+    expect(loopOptions!.onFrame(32)).toBe(false);
+    expect(render).toHaveBeenCalledTimes(2);
+
+    requestRender.mockClear();
+    for (const listener of changeListeners) listener();
+    expect(requestRender).toHaveBeenCalledTimes(1);
+
+    requestRender.mockClear();
+    controller.setVisibleUpToLayer(1);
+    expect(requestRender).toHaveBeenCalledTimes(1);
+
+    requestRender.mockClear();
+    controller.setSimulationState({
+      packages: [],
+      completedPackageLayerIndexes: [],
+    });
+    expect(requestRender).toHaveBeenCalledTimes(1);
+
+    controller.dispose();
+    expect(changeListeners.size).toBe(0);
     container.remove();
   });
 

@@ -3,7 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PalletData } from "~/domain/palletTypes";
 import { applyCameraPreset } from "~/components/rob-viewer/cameraPresets";
 import {
-  loadGripperModel,
+  loadCachedGripperModel,
   type LoadedGripperModel,
 } from "~/components/rob-viewer/gripperLoader";
 import type { Ur10eJoints } from "~/domain/robotics/ur10eKinematics";
@@ -80,7 +80,10 @@ export type ViewerControls = {
   screenSpacePanning: boolean;
   maxDistance: number;
   target: THREE.Vector3;
-  update(): void;
+  /** OrbitControls returns `true` while the camera still moves (damping). */
+  update(): boolean | void;
+  addEventListener?(type: "change", listener: () => void): void;
+  removeEventListener?(type: "change", listener: () => void): void;
   dispose(): void;
 };
 
@@ -117,7 +120,7 @@ export type ViewerSceneControllerDependencies = {
   createAnimationLoop: (
     options: ViewerAnimationLoopOptions,
   ) => ViewerAnimationLoop;
-  loadGripper: typeof loadGripperModel;
+  loadGripper: typeof loadCachedGripperModel;
   loadRobotCell: typeof loadBundledRobotCell;
   createResizeObserver: (
     callback: ResizeObserverCallback,
@@ -244,7 +247,7 @@ export function createViewerSceneController({
     dependencies.createHighlighter ?? createViewerHighlighter;
   const createAnimationLoop =
     dependencies.createAnimationLoop ?? createViewerAnimationLoop;
-  const loadGripper = dependencies.loadGripper ?? loadGripperModel;
+  const loadGripper = dependencies.loadGripper ?? loadCachedGripperModel;
   const loadRobotCell = dependencies.loadRobotCell ?? loadBundledRobotCell;
   const createResizeObserver =
     dependencies.createResizeObserver ??
@@ -313,6 +316,8 @@ export function createViewerSceneController({
     let visibleCenterZ: number | null = null;
     let resizeListenerAttached = false;
     let pointerListenersAttached = false;
+    let controlsListenerAttached = false;
+    const onControlsChange = () => animationLoop?.requestRender();
     const gripperAbortController = new AbortController();
 
     const onResize = () => {
@@ -355,6 +360,7 @@ export function createViewerSceneController({
         pointer,
         layerRenders: sceneBuild.layerRenders,
       });
+      animationLoop?.requestRender();
       if (!entry) {
         selectedEntry = null;
         highlighter.clear();
@@ -492,6 +498,7 @@ export function createViewerSceneController({
         return;
       }
       if (!sceneBuild) return;
+      animationLoop?.requestRender();
       calibrationOverlay ??= createViewerCalibrationOverlay({
         scene,
         camera,
@@ -541,6 +548,7 @@ export function createViewerSceneController({
       } else {
         highlighter.clear();
       }
+      animationLoop?.requestRender();
     };
 
     const replaceSceneData = (
@@ -622,6 +630,10 @@ export function createViewerSceneController({
         browserWindow.removeEventListener("resize", onResize);
         resizeListenerAttached = false;
       }
+      if (controlsListenerAttached) {
+        controls?.removeEventListener?.("change", onControlsChange);
+        controlsListenerAttached = false;
+      }
       if (pointerListenersAttached) {
         renderer.domElement.removeEventListener("pointerdown", onPointerDown);
         renderer.domElement.removeEventListener("pointerup", onPointerUp);
@@ -665,11 +677,19 @@ export function createViewerSceneController({
       animationLoop = createAnimationLoop({
         target: renderer.domElement,
         onFrame: () => {
-          controls?.update();
+          // `true` while OrbitControls damping still moves the camera; the
+          // loop then keeps rendering until it settles and idles afterwards.
+          const cameraMoving = controls?.update() === true;
           updateLayerLabelFacing();
           renderer.render(scene, camera);
+          return cameraMoving;
         },
       });
+      // User orbit/pan/zoom dispatches `change`; render on demand only.
+      if (controls.addEventListener) {
+        controls.addEventListener("change", onControlsChange);
+        controlsListenerAttached = true;
+      }
 
       if (createResizeObserver) {
         resizeObserver = createResizeObserver(onResize);

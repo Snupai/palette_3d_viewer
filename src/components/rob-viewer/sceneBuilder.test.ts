@@ -89,7 +89,7 @@ describe("viewer scene builder", () => {
     built.dispose();
   });
 
-  it("updates stable simulation package groups and hides merged package layers", () => {
+  it("updates stable simulation package groups and hides incomplete merged layers", () => {
     const scene = new THREE.Scene();
     const built = buildViewerScene(scene, palletData());
 
@@ -138,7 +138,7 @@ describe("viewer scene builder", () => {
           placementId: "package-a",
           phase: "placed",
           pose: {
-            positionMm: { x: 30, y: 40, z: 50 },
+            positionMm: { x: 30, y: 40, z: 150 },
             yawDeg: 180,
           },
         },
@@ -149,15 +149,105 @@ describe("viewer scene builder", () => {
     expect(built.root.getObjectByName("simulation-package:package-a")).toBe(
       packageA,
     );
-    expect(packageA.position.toArray()).toEqual([30, 40, 50]);
+    expect(packageA.position.toArray()).toEqual([30, 40, 150]);
     expect(packageA.rotation.z).toBeCloseTo(Math.PI);
     expect(packageA.userData.phase).toBe("placed");
     expect(packageB.visible).toBe(false);
+    expect(built.root.getObjectByName("simulation-package:package-b")).toBe(
+      undefined,
+    );
 
     built.setSimulationState(null);
     expect(packageA.visible).toBe(false);
     expect(packageB.visible).toBe(false);
 
+    built.dispose();
+  });
+
+  it("draws completed layers as one merged mesh and only the open layer per package", () => {
+    const scene = new THREE.Scene();
+    const built = buildViewerScene(scene, palletData());
+    const placed = (placementId: string, x: number, z: number) => ({
+      placementId,
+      phase: "placed" as const,
+      pose: { positionMm: { x, y: 200, z }, yawDeg: 0 },
+    });
+    const simulationRoot = built.root.getObjectByName("simulation-packages")!;
+    const shownPackages = () =>
+      simulationRoot.children
+        .filter((child) => child.visible)
+        .map((child) => child.name);
+    const layerVisibility = () =>
+      built.layerRenders.map(({ solidMesh, solidEdges }) => [
+        solidMesh.visible,
+        solidEdges.visible,
+      ]);
+
+    // Layer 1 in progress: one placed package and one on the gripper.
+    built.setSimulationState({
+      packages: [
+        placed("l1-a", 200, 53),
+        {
+          placementId: "l1-b",
+          phase: "attached",
+          pose: { positionMm: { x: 500, y: 200, z: 400 }, yawDeg: 0 },
+        },
+      ],
+      completedPackageLayerIndexes: [],
+    });
+    expect(shownPackages()).toEqual([
+      "simulation-package:l1-a",
+      "simulation-package:l1-b",
+    ]);
+    expect(layerVisibility()).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+
+    // Layer 1 complete, layer 2 in progress.
+    built.setSimulationState({
+      packages: [
+        placed("l1-a", 200, 53),
+        placed("l1-b", 500, 53),
+        placed("l2-a", 300, 153),
+      ],
+      completedPackageLayerIndexes: [0],
+    });
+    expect(shownPackages()).toEqual(["simulation-package:l2-a"]);
+    expect(simulationRoot.children).toHaveLength(1);
+    expect(layerVisibility()).toEqual([
+      [true, true],
+      [false, false],
+    ]);
+
+    // Seeking back into layer 1 restores the individual packages.
+    built.setSimulationState({
+      packages: [placed("l1-a", 200, 53)],
+      completedPackageLayerIndexes: [],
+    });
+    expect(shownPackages()).toEqual(["simulation-package:l1-a"]);
+    expect(layerVisibility()).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+
+    // Full stack: two merged meshes, no individual packages.
+    built.setSimulationState({
+      packages: [
+        placed("l1-a", 200, 53),
+        placed("l1-b", 500, 53),
+        placed("l2-a", 300, 153),
+      ],
+      completedPackageLayerIndexes: [0, 1],
+    });
+    expect(simulationRoot.children).toHaveLength(0);
+    expect(layerVisibility()).toEqual([
+      [true, true],
+      [true, true],
+    ]);
+
+    built.setSimulationState(null);
+    expect(simulationRoot.children).toHaveLength(0);
     built.dispose();
   });
 

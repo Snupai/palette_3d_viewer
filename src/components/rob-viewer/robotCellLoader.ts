@@ -22,6 +22,11 @@ import {
 } from "~/domain/robotics/ur10eCell";
 import { BUNDLED_ROBOT_CELL } from "./bundledRobotCell";
 import type { ViewerRobotCellAssetConfig } from "./viewerTypes";
+import {
+  awaitWithSignal,
+  cloneWithOwnedResources,
+  createViewerAssetCache,
+} from "./viewerAssetCache";
 
 export type LoadedRobotCell = {
   root: Object3D;
@@ -102,9 +107,6 @@ type DisposableMesh = Mesh & {
   geometry: BufferGeometry;
   material: Material | Material[];
 };
-
-const abortError = () =>
-  new DOMException("Robot-cell load was aborted.", "AbortError");
 
 const namedNode = (root: Object3D, name: string) => {
   const matches: Object3D[] = [];
@@ -262,50 +264,74 @@ const parseGlb = (bytes: ArrayBuffer) =>
     new GLTFLoader().parse(bytes, "", resolve, reject);
   });
 
-export const loadBundledRobotCell = async ({
-  signal,
-  config = BUNDLED_ROBOT_CELL,
-}: RobotCellLoadOptions = {}): Promise<LoadedRobotCell> => {
+type ParsedRobotCellScenes = {
+  scene: Object3D;
+  armScene: Object3D | null;
+};
+
+const robotCellTemplates = createViewerAssetCache<ParsedRobotCellScenes>();
+
+/** Fetches and parses the cell GLBs once; never aborted by a single viewer. */
+const fetchRobotCellScenes = async (
+  config: ViewerRobotCellAssetConfig,
+): Promise<ParsedRobotCellScenes> => {
   const fetchBytes = async (url: string) => {
-    const response = await fetch(url, { signal });
+    const response = await fetch(url);
     if (!response.ok) {
       throw new Error(
         `Robot-cell asset request failed with HTTP ${response.status}.`,
       );
     }
-    const bytes = await response.arrayBuffer();
-    if (signal?.aborted) {
-      throw abortError();
-    }
-    return bytes;
+    return response.arrayBuffer();
   };
 
-  const bytes = await fetchBytes(config.assetUrl);
-  const armBytes = config.articulatedArm
-    ? await fetchBytes(config.articulatedArm.assetUrl)
-    : null;
+  const [bytes, armBytes] = await Promise.all([
+    fetchBytes(config.assetUrl),
+    config.articulatedArm
+      ? fetchBytes(config.articulatedArm.assetUrl)
+      : Promise.resolve(null),
+  ]);
 
   const gltf = await parseGlb(bytes);
-  let armScene: Object3D | null = null;
   try {
-    armScene = armBytes ? (await parseGlb(armBytes)).scene : null;
+    const armScene = armBytes ? (await parseGlb(armBytes)).scene : null;
+    return { scene: gltf.scene, armScene };
   } catch (error) {
     disposeRobotCellObject(gltf.scene);
     throw error;
   }
-  const disposeParsed = () => {
-    disposeRobotCellObject(gltf.scene);
-    if (armScene) disposeRobotCellObject(armScene);
-  };
-  if (signal?.aborted) {
-    disposeParsed();
-    throw abortError();
-  }
+};
 
+const robotCellCacheKey = (config: ViewerRobotCellAssetConfig) =>
+  `${config.assetUrl}@${config.revision}|${config.articulatedArm?.assetUrl ?? ""}`;
+
+/**
+ * Loads the robot cell for one viewer. The GLBs (≈24 MB) are fetched and
+ * parsed once per page; each call prepares its own clone, which owns its
+ * geometries/materials/textures (sharing only typed arrays and image
+ * sources), so `dispose()` frees this viewer's GPU resources only.
+ */
+export const loadBundledRobotCell = async ({
+  signal,
+  config = BUNDLED_ROBOT_CELL,
+}: RobotCellLoadOptions = {}): Promise<LoadedRobotCell> => {
+  const template = await awaitWithSignal(
+    robotCellTemplates.get(robotCellCacheKey(config), () =>
+      fetchRobotCellScenes(config),
+    ),
+    signal,
+    "Robot-cell load was aborted.",
+  );
+
+  const scene = cloneWithOwnedResources(template.scene);
+  const armScene = template.armScene
+    ? cloneWithOwnedResources(template.armScene)
+    : null;
   try {
-    return prepareRobotCell(gltf.scene, config, armScene);
+    return prepareRobotCell(scene, config, armScene);
   } catch (error) {
-    disposeParsed();
+    disposeRobotCellObject(scene);
+    if (armScene) disposeRobotCellObject(armScene);
     throw error;
   }
 };

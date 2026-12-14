@@ -5,6 +5,11 @@ import {
   createResourceTracker,
   type ResourceTracker,
 } from "~/components/rob-viewer/sceneResources";
+import {
+  awaitWithSignal,
+  cloneWithOwnedResources,
+  createViewerAssetCache,
+} from "~/components/rob-viewer/viewerAssetCache";
 
 export type GripperMaterialLibrary = {
   preload: () => void;
@@ -173,4 +178,45 @@ export async function loadGripperModel({
     resources.disposeAll();
     throw error;
   }
+}
+
+const gripperTemplates = createViewerAssetCache<LoadedGripperModel>();
+
+/**
+ * Fetches, parses and prepares the gripper once per page (~100 ms of
+ * synchronous OBJ parsing) and hands every viewer its own clone. The clone
+ * owns its geometries/materials (shared typed arrays only), so disposing it
+ * never touches the cached template or another viewer's WebGL resources.
+ */
+export async function loadCachedGripperModel({
+  basePath,
+  objFile,
+  mtlFile,
+  signal,
+}: {
+  basePath: string;
+  objFile: string;
+  mtlFile: string;
+  signal: AbortSignal;
+}): Promise<LoadedGripperModel> {
+  const template = await awaitWithSignal(
+    gripperTemplates.get(`${basePath}${objFile}|${mtlFile}`, () =>
+      loadGripperModel({
+        basePath,
+        objFile,
+        mtlFile,
+        // Shared load: one caller aborting must not cancel it for others.
+        signal: new AbortController().signal,
+      }),
+    ),
+    signal,
+    "Gripper model load aborted",
+  );
+  const model = cloneWithOwnedResources(template.model);
+  const resources = createResourceTracker();
+  resources.trackObject(model);
+  return {
+    model,
+    dispose: () => resources.disposeAll(),
+  };
 }

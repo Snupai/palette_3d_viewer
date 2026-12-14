@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearViewerAssetCaches } from "~/components/rob-viewer/viewerAssetCache";
 import {
+  loadCachedGripperModel,
   loadGripperModel,
   stripObjLineElements,
   type GripperAssetResponse,
@@ -52,6 +54,67 @@ function loadWith(
     dependencies,
   });
 }
+
+function firstMesh(root: THREE.Object3D): THREE.Mesh {
+  let mesh: THREE.Mesh | null = null;
+  root.traverse((child) => {
+    if (!mesh && child instanceof THREE.Mesh) mesh = child;
+  });
+  return mesh!;
+}
+
+describe("cached gripper model", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearViewerAssetCaches();
+  });
+
+  it("parses once per page and gives each viewer an independently disposable clone", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      assetResponse(url.endsWith(".mtl") ? MTL_TEXT : OBJ_TEXT),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const options = {
+      basePath: "/models/gripper/",
+      objFile: "gripper.obj",
+      mtlFile: "gripper.mtl",
+    };
+
+    const first = await loadCachedGripperModel({
+      ...options,
+      signal: new AbortController().signal,
+    });
+    const second = await loadCachedGripperModel({
+      ...options,
+      signal: new AbortController().signal,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const firstMesh_ = firstMesh(first.model);
+    const secondMesh = firstMesh(second.model);
+    expect(secondMesh.geometry).not.toBe(firstMesh_.geometry);
+    expect(secondMesh.material).not.toBe(firstMesh_.material);
+    const material = secondMesh.material as THREE.MeshPhongMaterial;
+    expect(material.opacity).toBe(0.3);
+    expect(material.transparent).toBe(true);
+
+    const secondGeometryDispose = vi.spyOn(secondMesh.geometry, "dispose");
+    first.dispose();
+    expect(secondGeometryDispose).not.toHaveBeenCalled();
+    second.dispose();
+    expect(secondGeometryDispose).toHaveBeenCalledTimes(1);
+
+    const third = await loadCachedGripperModel({
+      ...options,
+      signal: new AbortController().signal,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(firstMesh(third.model).geometry.getAttribute("position").count).toBe(
+      3,
+    );
+    third.dispose();
+  });
+});
 
 describe("gripper loader lifecycle", () => {
   it("removes OBJ line elements without changing mesh records", () => {
