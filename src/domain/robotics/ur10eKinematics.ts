@@ -80,17 +80,28 @@ export function multiplyTransforms(
   left: Transform4,
   right: Transform4,
 ): Transform4 {
-  const result = new Array<number>(16).fill(0);
-  for (let row = 0; row < 4; row += 1) {
-    for (let column = 0; column < 4; column += 1) {
-      let sum = 0;
-      for (let k = 0; k < 4; k += 1) {
-        sum += left[row * 4 + k]! * right[k * 4 + column]!;
-      }
-      result[row * 4 + column] = sum;
-    }
-  }
-  return result;
+  // Unrolled; each entry sums left to right from 0 exactly like the former
+  // loop (`0 +` keeps a −0 product sum at +0), so results are bit-identical.
+  const l = left;
+  const m = right;
+  return [
+    0 + l[0]! * m[0]! + l[1]! * m[4]! + l[2]! * m[8]! + l[3]! * m[12]!,
+    0 + l[0]! * m[1]! + l[1]! * m[5]! + l[2]! * m[9]! + l[3]! * m[13]!,
+    0 + l[0]! * m[2]! + l[1]! * m[6]! + l[2]! * m[10]! + l[3]! * m[14]!,
+    0 + l[0]! * m[3]! + l[1]! * m[7]! + l[2]! * m[11]! + l[3]! * m[15]!,
+    0 + l[4]! * m[0]! + l[5]! * m[4]! + l[6]! * m[8]! + l[7]! * m[12]!,
+    0 + l[4]! * m[1]! + l[5]! * m[5]! + l[6]! * m[9]! + l[7]! * m[13]!,
+    0 + l[4]! * m[2]! + l[5]! * m[6]! + l[6]! * m[10]! + l[7]! * m[14]!,
+    0 + l[4]! * m[3]! + l[5]! * m[7]! + l[6]! * m[11]! + l[7]! * m[15]!,
+    0 + l[8]! * m[0]! + l[9]! * m[4]! + l[10]! * m[8]! + l[11]! * m[12]!,
+    0 + l[8]! * m[1]! + l[9]! * m[5]! + l[10]! * m[9]! + l[11]! * m[13]!,
+    0 + l[8]! * m[2]! + l[9]! * m[6]! + l[10]! * m[10]! + l[11]! * m[14]!,
+    0 + l[8]! * m[3]! + l[9]! * m[7]! + l[10]! * m[11]! + l[11]! * m[15]!,
+    0 + l[12]! * m[0]! + l[13]! * m[4]! + l[14]! * m[8]! + l[15]! * m[12]!,
+    0 + l[12]! * m[1]! + l[13]! * m[5]! + l[14]! * m[9]! + l[15]! * m[13]!,
+    0 + l[12]! * m[2]! + l[13]! * m[6]! + l[14]! * m[10]! + l[15]! * m[14]!,
+    0 + l[12]! * m[3]! + l[13]! * m[7]! + l[14]! * m[11]! + l[15]! * m[15]!,
+  ];
 }
 
 /** Inverse of a rigid transform (orthonormal rotation + translation). */
@@ -147,11 +158,14 @@ export function urdfOriginTransform(
   ].reduce(multiplyTransforms);
 }
 
+const DH_COS_ALPHA = DH_ALPHA.map((alpha) => Math.cos(alpha));
+const DH_SIN_ALPHA = DH_ALPHA.map((alpha) => Math.sin(alpha));
+
 function dhTransform(index: number, theta: number): Transform4 {
   const ct = Math.cos(theta);
   const st = Math.sin(theta);
-  const ca = Math.cos(DH_ALPHA[index]!);
-  const sa = Math.sin(DH_ALPHA[index]!);
+  const ca = DH_COS_ALPHA[index]!;
+  const sa = DH_SIN_ALPHA[index]!;
   const a = DH_A[index]!;
   return [
     ct,
@@ -307,6 +321,25 @@ function clampedAcos(value: number): number | null {
  * verified by forward kinematics; angles are wrapped to (-π, π].
  */
 export function ur10eInverseKinematics(target: Transform4): Ur10eIkSolution[] {
+  return inverseKinematics(target, null);
+}
+
+/**
+ * The single IK solution on `branch`, or null when that branch has none.
+ * Bit-identical to the matching entry of `ur10eInverseKinematics`: the same
+ * arithmetic runs, the other branches are only skipped.
+ */
+export function ur10eInverseKinematicsOnBranch(
+  target: Transform4,
+  branch: Ur10eBranch,
+): Ur10eIkSolution | null {
+  return inverseKinematics(target, branch)[0] ?? null;
+}
+
+function inverseKinematics(
+  target: Transform4,
+  only: Ur10eBranch | null,
+): Ur10eIkSolution[] {
   const [p05x, p05y] = transformPoint(target, 0, 0, -d6);
   const radius = Math.hypot(p05x, p05y);
   const shoulderOffset = radius > 0 ? clampedAcos(d4 / radius) : null;
@@ -316,6 +349,7 @@ export function ur10eInverseKinematics(target: Transform4): Ur10eIkSolution[] {
   const p06x = target[3]!;
   const p06y = target[7]!;
   for (const shoulder of [0, 1] as const) {
+    if (only && only.shoulder !== shoulder) continue;
     const theta1 =
       psi + (shoulder === 0 ? shoulderOffset : -shoulderOffset) + Math.PI / 2;
     const s1 = Math.sin(theta1);
@@ -323,6 +357,7 @@ export function ur10eInverseKinematics(target: Transform4): Ur10eIkSolution[] {
     const wristAngle = clampedAcos((p06x * s1 - p06y * c1 - d4) / d6);
     if (wristAngle === null) continue;
     for (const wrist of [0, 1] as const) {
+      if (only && only.wrist !== wrist) continue;
       const theta5 = wrist === 0 ? wristAngle : -wristAngle;
       const s5 = Math.sin(theta5);
       // Rows of the target rotation are the base axes expressed in frame 6.
@@ -349,6 +384,7 @@ export function ur10eInverseKinematics(target: Transform4): Ur10eIkSolution[] {
       );
       if (elbowAngle === null) continue;
       for (const elbow of [0, 1] as const) {
+        if (only && only.elbow !== elbow) continue;
         const theta3 = elbow === 0 ? elbowAngle : -elbowAngle;
         const theta2 =
           -Math.atan2(p13[1], -p13[0]) +
@@ -402,17 +438,29 @@ export function unwrapJointsNear(
   for (let index = 0; index < 6; index += 1) {
     const [minimum, maximum] = UR10E.jointLimitsRad[index]!;
     const base = joints[index]!;
-    const turns = Math.round((reference[index]! - base) / (2 * Math.PI));
-    const candidates = [turns - 1, turns, turns + 1]
-      .map((turn) => base + turn * 2 * Math.PI)
-      .filter((angle) => angle >= minimum - 1e-12 && angle <= maximum + 1e-12)
-      .sort(
-        (left, right) =>
-          Math.abs(left - reference[index]!) -
-            Math.abs(right - reference[index]!) || left - right,
-      );
-    if (candidates.length === 0) return null;
-    result.push(candidates[0]!);
+    const target = reference[index]!;
+    const turns = Math.round((target - base) / (2 * Math.PI));
+    // Closest in-limit equivalent; ties go to the smaller angle, then to the
+    // earlier candidate (what a stable sort by that key would put first).
+    let best: number | null = null;
+    let bestDistance = 0;
+    for (let offset = -1; offset <= 1; offset += 1) {
+      // `turns` itself, not `turns + 0`, so a −0 turn count stays −0.
+      const turn = offset === 0 ? turns : turns + offset;
+      const angle = base + turn * 2 * Math.PI;
+      if (!(angle >= minimum - 1e-12 && angle <= maximum + 1e-12)) continue;
+      const distance = Math.abs(angle - target);
+      if (
+        best === null ||
+        distance < bestDistance ||
+        (distance === bestDistance && angle < best)
+      ) {
+        best = angle;
+        bestDistance = distance;
+      }
+    }
+    if (best === null) return null;
+    result.push(best);
   }
   return result as unknown as Ur10eJoints;
 }

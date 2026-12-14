@@ -5,6 +5,7 @@ import {
   GRIPPER_FLANGE_OFFSET_X_MM,
   GRIPPER_FLANGE_TO_SUCTION_MM,
   blendUr10eCellPoses,
+  createUr10eCellSolver,
   planUr10eLayerLifts,
   solveUr10eCellPose,
   ur10eBaseTransform,
@@ -469,5 +470,85 @@ describe("UR10e cycle checks", () => {
     for (const [poseKey, solution] of forward) {
       expect(reversed.get(poseKey)).toEqual(solution);
     }
+  });
+});
+
+describe("UR10e kinematics on a larger stack", () => {
+  // Ten layers of twelve places with four yaws; layer 10 lies above every
+  // lift height, so the plan has to fall back to the best partial height.
+  const stack: RobotCycle[] = [];
+  for (let layer = 1; layer <= 10; layer += 1) {
+    for (let index = 0; index < 12; index += 1) {
+      const placed = cycle(
+        `cycle-${stack.length + 1}`,
+        stack.length,
+        pose(
+          250 + (index % 4) * 200,
+          150 + Math.floor(index / 4) * 300,
+          layer === 10 ? 2_700 : layer * 250,
+          (index % 4) * 90,
+        ),
+      );
+      stack.push({
+        ...placed,
+        physicalLayerId: `layer-${layer}`,
+        physicalLayerIndex: layer - 1,
+      });
+    }
+  }
+
+  it("keeps lifts, counts and joint angles of the unoptimized search", () => {
+    const solver = createUr10eCellSolver();
+    const result = validateUr10eCellKinematics(stack, {
+      packageWeightKg: 5,
+      solver,
+    });
+
+    expect(result.layerLifts.map(({ liftMm }) => liftMm)).toEqual([
+      0, 0, 60, 60, 60, 60, 260, 510, 760, 890,
+    ]);
+    expect(planUr10eLayerLifts(stack)).toEqual(result.layerLifts);
+    expect(result.summary).toEqual({
+      robot: "UR10e",
+      installationId: "bundled-ur10e-lift-cell",
+      cycleCount: 120,
+      waypointCount: 838,
+      solvedWaypointCount: 782,
+      unreachableWaypointCount: 56,
+      jointLimitWaypointCount: 0,
+      singularWaypointCount: 3,
+      configurationChangeCount: 1,
+      pathSampleCount: 2154,
+      unsolvedPathSampleCount: 144,
+      liftUsedMm: { min: 0, max: 890 },
+      payload: {
+        status: "checked",
+        maxPayloadKg: 5,
+        limitKg: 12.5,
+        gripperMassIncluded: false,
+        exceededCycleCount: 0,
+      },
+    });
+    const codes = new Map<string, number>();
+    for (const { code } of result.diagnostics) {
+      codes.set(code, (codes.get(code) ?? 0) + 1);
+    }
+    expect(Object.fromEntries(codes)).toEqual({
+      "kinematics-unreachable": 128,
+      "kinematics-configuration-change": 1,
+      "kinematics-singularity-elbow": 3,
+    });
+    // Weighted sum of every solved joint angle, pinned to the last bit: the
+    // reference value comes from the search before caching and early exits.
+    let checksum = 0;
+    result.waypoints.forEach(({ solution }, index) => {
+      if (solution.status !== "solved") return;
+      solution.joints.forEach((angle, joint) => {
+        checksum += angle * (index + 1) * (joint + 1);
+      });
+    });
+    expect(checksum).toBe(-4137526.6031053136);
+    // Each distinct (pose, lift) pair is solved once for plan and checks.
+    expect(solver.solveCount).toBe(1_275);
   });
 });
