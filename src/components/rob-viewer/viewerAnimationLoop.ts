@@ -27,9 +27,16 @@ export interface ViewerAnimationLoopEnvironment {
   createIntersectionObserver?: CreateViewerIntersectionObserver | null;
 }
 
+/**
+ * Renders one frame. Return `true` while something is still moving (e.g.
+ * OrbitControls damping) to get another frame; otherwise the loop idles until
+ * the next `requestRender()`.
+ */
+export type ViewerFrameCallback = (timestamp: number) => boolean | void;
+
 export interface ViewerAnimationLoopOptions {
   target: Element;
-  onFrame: FrameRequestCallback;
+  onFrame: ViewerFrameCallback;
   environment?: ViewerAnimationLoopEnvironment;
 }
 
@@ -38,8 +45,10 @@ type ScheduledFrame = {
 };
 
 /**
- * Runs one RAF chain while both the document and viewer are visible.
- * Browser APIs are injectable so pause/resume and cleanup can be tested
+ * Renders on demand: a frame runs after `requestRender()`, when the viewer
+ * becomes visible again, or while the previous frame reported motion. At most
+ * one RAF is outstanding, and nothing is scheduled while the document or the
+ * viewer is hidden. Browser APIs are injectable so pause/resume and cleanup can be tested
  * without creating a WebGL renderer.
  */
 export function createViewerAnimationLoop({
@@ -94,11 +103,13 @@ export function createViewerAnimationLoop({
       scheduledFrame = null;
       if (!isVisible()) return;
 
-      onFrame(timestamp);
-      scheduleFrame();
+      // A requestRender() during onFrame schedules its own follow-up frame.
+      if (onFrame(timestamp) === true) scheduleFrame();
     });
   };
 
+  // Becoming visible renders once: the canvas may have been resized or the
+  // scene changed while frames were suppressed.
   const reconcileVisibility = () => {
     if (isVisible()) scheduleFrame();
     else cancelScheduledFrame();

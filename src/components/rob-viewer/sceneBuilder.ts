@@ -307,25 +307,66 @@ export function buildViewerScene(
     edges.renderOrder = 2;
     group.add(edges);
     group.visible = false;
-    simulationPackageRoot.add(group);
     simulationPackageGroups.set(placementId, group);
     return group;
   };
+  // Local Z span of each package layer, to recognise placed packages that the
+  // merged layer mesh already draws once the layer is complete.
+  const layerZSpan = (layer: LayerRender): { min: number; max: number } => {
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const entry of layer.pickEntries) {
+      min = Math.min(min, entry.zBottom);
+      max = Math.max(max, entry.zBottom + entry.height);
+    }
+    return { min, max };
+  };
+  const hideSimulationPackage = (group: THREE.Group) => {
+    group.visible = false;
+    // Detached so hidden packages cost no per-frame matrix updates.
+    group.removeFromParent();
+  };
+  /**
+   * Completed package layers are drawn by their merged layer mesh (one draw
+   * call each); only packages of the layer in progress and those on the
+   * conveyor/gripper get an individual mesh. The state is absolute per
+   * timeline cursor, so reverse playback and seeking need no history.
+   */
   const setSimulationState = (state: ViewerSimulationState | null) => {
-    for (const group of simulationPackageGroups.values()) {
-      group.visible = false;
+    if (state === null) {
+      for (const group of simulationPackageGroups.values()) {
+        hideSimulationPackage(group);
+      }
+      return;
     }
-    if (state === null) return;
 
+    const completedLayers = new Set(state.completedPackageLayerIndexes);
+    const completedZSpans: { min: number; max: number }[] = [];
     for (const layer of layerRenders) {
-      layer.solidMesh.visible = false;
-      layer.solidEdges.visible = false;
+      const completed = completedLayers.has(layer.layerNum);
+      layer.solidMesh.visible = completed;
+      layer.solidEdges.visible = completed;
+      if (completed) completedZSpans.push(layerZSpan(layer));
     }
+    const shownPlacementIds = new Set<string>();
     for (const item of state.packages) {
-      const group = simulationPackageGroup(item.placementId);
       const localPose = options.palletPose
         ? viewerPoseToLocal(palletPose, item.pose)
         : item.pose;
+      if (
+        item.phase === "placed" &&
+        completedZSpans.some(
+          ({ min, max }) =>
+            localPose.positionMm.z > min && localPose.positionMm.z < max,
+        )
+      ) {
+        continue;
+      }
+      shownPlacementIds.add(item.placementId);
+      const group = simulationPackageGroup(item.placementId);
+      if (group.parent !== simulationPackageRoot) {
+        simulationPackageRoot.add(group);
+      }
       group.position.set(
         localPose.positionMm.x,
         localPose.positionMm.y,
@@ -335,8 +376,10 @@ export function buildViewerScene(
       group.userData.phase = item.phase;
       group.visible = true;
     }
+    for (const [placementId, group] of simulationPackageGroups) {
+      if (!shownPlacementIds.has(placementId)) hideSimulationPackage(group);
+    }
 
-    const completedLayers = new Set(state.completedPackageLayerIndexes);
     const exposedLayerIndex = Math.max(
       -1,
       ...state.completedPackageLayerIndexes,

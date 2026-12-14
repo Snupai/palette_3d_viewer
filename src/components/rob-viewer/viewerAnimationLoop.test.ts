@@ -58,7 +58,7 @@ function createHarness({
       return observer;
     },
   ) satisfies CreateViewerIntersectionObserver;
-  const onFrame = vi.fn<FrameRequestCallback>();
+  const onFrame = vi.fn<(timestamp: number) => boolean | void>();
   const loop = createViewerAnimationLoop({
     target,
     onFrame,
@@ -122,6 +122,57 @@ function createHarness({
 }
 
 describe("viewer animation loop", () => {
+  it("renders on demand and idles once a frame reports no motion", () => {
+    const harness = createHarness();
+
+    harness.loop.start();
+    harness.setIntersecting(true);
+    harness.runNextFrame(16);
+    expect(harness.onFrame).toHaveBeenCalledTimes(1);
+    expect(harness.pendingFrames.size).toBe(0);
+
+    harness.loop.requestRender();
+    expect(harness.pendingFrames.size).toBe(1);
+    harness.runNextFrame(32);
+    expect(harness.onFrame).toHaveBeenCalledTimes(2);
+    expect(harness.pendingFrames.size).toBe(0);
+    expect(harness.requestFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps rendering while frames report motion (controls damping)", () => {
+    const harness = createHarness();
+    harness.onFrame
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
+
+    harness.loop.start();
+    harness.setIntersecting(true);
+    harness.runNextFrame(16);
+    harness.runNextFrame(32);
+    expect(harness.pendingFrames.size).toBe(1);
+    harness.runNextFrame(48);
+    expect(harness.onFrame).toHaveBeenCalledTimes(3);
+    expect(harness.pendingFrames.size).toBe(0);
+  });
+
+  it("schedules a follow-up frame when a render is requested during a frame", () => {
+    const harness = createHarness();
+    harness.onFrame.mockImplementationOnce(() => {
+      harness.loop.requestRender();
+      harness.loop.requestRender();
+      return false;
+    });
+
+    harness.loop.start();
+    harness.setIntersecting(true);
+    harness.runNextFrame(16);
+    expect(harness.pendingFrames.size).toBe(1);
+    harness.runNextFrame(32);
+    expect(harness.onFrame).toHaveBeenCalledTimes(2);
+    expect(harness.pendingFrames.size).toBe(0);
+  });
+
   it("waits until both the document and viewer are visible", () => {
     const harness = createHarness({ hidden: true });
 
@@ -139,6 +190,7 @@ describe("viewer animation loop", () => {
 
   it("pauses offscreen and promptly resumes its frame chain", () => {
     const harness = createHarness();
+    harness.onFrame.mockReturnValue(true);
 
     harness.loop.start();
     expect(harness.pendingFrames.size).toBe(0);
