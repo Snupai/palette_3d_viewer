@@ -42,6 +42,9 @@ export const boxSchema = z.object({
   placeY: finiteNumber,
   numPackages: z.number().int().positive(),
   labelSide: blueLineSchema.optional(),
+  dangerousGoodsSides: z
+    .array(z.enum(["top", "right", "bottom", "left"]))
+    .optional(),
 });
 
 export const gripSchema = z.object({

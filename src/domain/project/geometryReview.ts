@@ -1,4 +1,4 @@
-import { dangerousGoodsSidesOf } from "~/domain/dangerousGoods";
+import { dangerousGoodsFaceTurnsOf } from "~/domain/dangerousGoods";
 import type { Project } from "./projectSchema";
 
 /**
@@ -16,7 +16,7 @@ export function geometryReviewSignature(project: Project): string {
     multipick: project.package.multiPickAllowed,
     labels: project.package.labelSidesAtPickup,
     maxPerGrip: project.package.maxPackagesPerGrip ?? null,
-    dangerousGoods: dangerousGoodsSidesOf(project.package),
+    dangerousGoods: dangerousGoodsFaceTurnsOf(project.package),
     palletDimensions: project.pallet?.dimensionsMm ?? null,
     overhang: project.pallet?.allowedOverhangMm ?? null,
   });

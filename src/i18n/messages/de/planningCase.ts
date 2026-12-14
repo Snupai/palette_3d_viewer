@@ -1,6 +1,14 @@
 /** Namespace `planningCase` — German source strings. */
 export const planningCaseDe = {
   // Workbench
+  "planningCase.gripLimit": "Max. Pakete pro Griff",
+  "planningCase.gripLimitApply": "Übernehmen",
+  "planningCase.gripLimitApplying": "Wird übernommen …",
+  "planningCase.gripLimitFailed":
+    "Das Griff-Limit konnte nicht übernommen werden: {message}",
+  "planningCase.gripLimitHint":
+    "Bildet die Griffe des gespeicherten Plans neu; die Pakete bleiben liegen. Leer: Der Greifer entscheidet.",
+  "planningCase.gripLimitPlaceholder": "Greiferlimit",
   "planningCase.loading3d": "3D-Ansicht wird geladen …",
   "planningCase.yourLayer": "Ihre Lage",
   "planningCase.packageAndPallet": "Paket & Palette",

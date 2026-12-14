@@ -463,7 +463,21 @@ export function PlanLibrary(
                                   <summary>
                                     {t("planner.library.moreActions")}
                                   </summary>
-                                  <div>
+                                  {/* Any action closes the menu; the native
+                                      details element would stay open. */}
+                                  <div
+                                    onClick={(event) => {
+                                      if (
+                                        (event.target as Element).closest(
+                                          "button",
+                                        )
+                                      ) {
+                                        event.currentTarget
+                                          .closest("details")
+                                          ?.removeAttribute("open");
+                                      }
+                                    }}
+                                  >
                                     <button
                                       disabled={editLocked(key) !== null}
                                       title={editLocked(key) ?? undefined}

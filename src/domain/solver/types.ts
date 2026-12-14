@@ -70,8 +70,8 @@ export type SolverInputConstraints = {
   unrotatedPackageLabelSide?: Side | null;
   /** Gefahrgut: turn one outer grip per side so its back faces outward. */
   dangerousGoods?: boolean;
-  /** Sides that need a back side; absent = all four. */
-  dangerousGoodsSides?: readonly Side[];
+  /** Gefahrgut faces as quarter turns from the label; absent = opposite (2). */
+  dangerousGoodsFaceTurns?: readonly number[];
   requiredShape?: RequiredCandidateShape;
   rectangularBlockFootprintPolicy?: RectangularBlockFootprintPolicy;
 };
@@ -99,7 +99,7 @@ export type NormalizedSolverConstraints = {
   unrotatedPackageLabelSide: Side | null;
   /** Gefahrgut; absent means off. */
   dangerousGoods?: boolean;
-  dangerousGoodsSides?: readonly Side[];
+  dangerousGoodsFaceTurns?: readonly number[];
   requiredShape: RequiredCandidateShape;
   rectangularBlockFootprintPolicy: RectangularBlockFootprintPolicy;
 };

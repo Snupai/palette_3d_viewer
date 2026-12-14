@@ -27,6 +27,7 @@ import type {
   GeneratorPackageInputs,
 } from "~/features/candidates/SolverControls";
 import { ProjectEditorWorkspace } from "~/features/editor/ProjectEditorWorkspace";
+import { applyProjectGripLimit } from "~/features/editor/editorModel";
 import { CaseDrawer } from "~/features/planning-case/PlanningCaseChrome";
 import {
   PlanningCaseWorkbench,
@@ -2555,6 +2556,21 @@ export function PlannerProjectWorkspace({
             onOpenProjects={browsePlans}
             onCreateProject={createNew}
             onEditProject={() => openInputs()}
+            onApplyGripLimit={async (limit) => {
+              if (!selectedProject) return;
+              try {
+                await saveProject(
+                  applyProjectGripLimit(selectedProject, limit),
+                );
+              } catch (cause) {
+                setError(
+                  t("planningCase.gripLimitFailed", {
+                    message:
+                      cause instanceof Error ? cause.message : String(cause),
+                  }),
+                );
+              }
+            }}
             editDisabledReason={readOnlyHint}
             createDisabledReason={generalReadOnlyHint}
             onOpenTool={openProductionTool}

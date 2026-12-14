@@ -7,6 +7,7 @@ import {
 import { getPalletTemplate } from "~/domain/project/palletTemplates";
 import type { Project } from "~/domain/project/projectSchema";
 import type { Side } from "~/domain/palletTypes";
+import { oppositeSide } from "~/domain/dangerousGoods";
 
 export type ProjectFormValues = {
   projectNumber: string;
@@ -22,8 +23,11 @@ export type ProjectFormValues = {
   /** Empty = only the gripper limits the grip. */
   maxPackagesPerGrip: string;
   dangerousGoods: boolean;
-  /** Pallet sides (top view) that need a back side; all four by default. */
-  dangerousGoodsSides: Side[];
+  /**
+   * Box faces with the Gefahrgut label (package frame, like the label side);
+   * by default the face opposite the label.
+   */
+  dangerousGoodsFaces: Side[];
   palletKind: "euro" | "industrial" | "custom";
   palletId: string;
   palletName: string;
@@ -43,7 +47,7 @@ export type ProjectFormValues = {
   maxGrossKg: string;
 };
 
-const ALL_PALLET_SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
+const ALL_SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
 
 export type ProjectFieldErrors = Record<string, string>;
 
@@ -73,9 +77,12 @@ export function projectToFormValues(
     multiPickAllowed: project?.package.multiPickAllowed ?? true,
     maxPackagesPerGrip: text(project?.package.maxPackagesPerGrip ?? null),
     dangerousGoods: project?.package.dangerousGoods ?? false,
-    dangerousGoodsSides: [
-      ...(project?.package.dangerousGoodsSides ?? ALL_PALLET_SIDES),
-    ],
+    dangerousGoodsFaces: project
+      ? [
+          ...(project.package.dangerousGoodsFaces ??
+            project.package.labelSidesAtPickup.slice(0, 1).map(oppositeSide)),
+        ]
+      : ["top"],
     palletKind: pallet.kind,
     palletId: pallet.id,
     palletName: pallet.name,
@@ -172,14 +179,15 @@ export function buildProjectFromForm(
     ...(values.dangerousGoods
       ? {
           dangerousGoods: true,
-          // All four is the default and stays implicit.
-          ...(ALL_PALLET_SIDES.every((side) =>
-            values.dangerousGoodsSides.includes(side),
-          )
+          // The face opposite the label is the default and stays implicit.
+          ...(values.dangerousGoodsFaces.length === 1 &&
+          values.labelSideAtPickup &&
+          values.dangerousGoodsFaces[0] ===
+            oppositeSide(values.labelSideAtPickup)
             ? {}
             : {
-                dangerousGoodsSides: ALL_PALLET_SIDES.filter((side) =>
-                  values.dangerousGoodsSides.includes(side),
+                dangerousGoodsFaces: ALL_SIDES.filter((side) =>
+                  values.dangerousGoodsFaces.includes(side),
                 ),
               }),
         }
@@ -243,4 +251,30 @@ export function zodFieldErrors(error: ZodError): ProjectFieldErrors {
     if (!(path in fields)) fields[path || "form"] = issue.message;
   }
   return fields;
+}
+
+/**
+ * Changes the label side; Gefahrgut faces that were the default (opposite the
+ * old label) follow the new label, chosen faces stay but never on the label.
+ */
+export function withLabelSide(
+  values: ProjectFormValues,
+  labelSide: ProjectFormValues["labelSideAtPickup"],
+): ProjectFormValues {
+  const previous = values.labelSideAtPickup;
+  const followsLabel =
+    previous !== "" &&
+    values.dangerousGoodsFaces.length === 1 &&
+    values.dangerousGoodsFaces[0] === oppositeSide(previous);
+  const faces = followsLabel
+    ? labelSide
+      ? [oppositeSide(labelSide)]
+      : values.dangerousGoodsFaces
+    : values.dangerousGoodsFaces.filter((face) => face !== labelSide);
+  return {
+    ...values,
+    labelSideAtPickup: labelSide,
+    dangerousGoodsFaces:
+      faces.length > 0 || !labelSide ? faces : [oppositeSide(labelSide)],
+  };
 }

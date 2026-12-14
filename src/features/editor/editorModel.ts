@@ -56,8 +56,8 @@ import {
 } from "~/domain/stack";
 import type { Grip, Rotation, Side } from "~/domain/palletTypes";
 import {
+  dangerousGoodsFaceTurnsOf,
   dangerousGoodsMissingSides,
-  dangerousGoodsSidesOf,
   dangerousGoodsUnlabelledSides,
 } from "~/domain/dangerousGoods";
 
@@ -211,6 +211,8 @@ export type ProjectEditorCommand =
       mode: "order";
       solutionId: string;
       patternId: string;
+      /** Let the optimizer slide packages to close gaps (default true). */
+      allowShift?: boolean;
     }
   | {
       type: "reorder-group";
@@ -2152,8 +2154,8 @@ export function validateProjectPattern(
       });
     }
   }
-  const dangerousGoodsSides = dangerousGoodsSidesOf(project.package);
-  if (dangerousGoodsSides) {
+  const dangerousGoodsFaceTurns = dangerousGoodsFaceTurnsOf(project.package);
+  if (dangerousGoodsFaceTurns) {
     // Grips turn as a whole; packages without a grip count on their own.
     const units = [
       ...assignments.values(),
@@ -2164,19 +2166,18 @@ export function validateProjectPattern(
     for (const side of dangerousGoodsMissingSides(
       units,
       project.package.dimensionsMm,
-      dangerousGoodsSides,
+      dangerousGoodsFaceTurns,
     )) {
       diagnostics.push({
         severity: "warning",
         code: "dangerous-goods-side",
-        message: `Dangerous goods: no outer package on the ${side} side shows its back.`,
+        message: `Dangerous goods: no outer package on the ${side} side shows a dangerous goods label.`,
         side,
       });
     }
     for (const side of dangerousGoodsUnlabelledSides(
       units,
       project.package.dimensionsMm,
-      dangerousGoodsSides,
     )) {
       diagnostics.push({
         severity: "warning",
@@ -2815,7 +2816,7 @@ export function applyProjectEditorCommand(
         orderDependencies: [],
       };
       const recalculated = ensurePatternGroups(project, ungrouped, {
-        allowShift: true,
+        allowShift: command.allowShift ?? true,
       });
       validateGeometryOrThrow(project, recalculated, previousPattern);
       return replacePattern(
@@ -3022,4 +3023,38 @@ export function activePatternReference(
   patternId: string,
 ): string {
   return projectPatternReference(project.id, solutionId, patternId);
+}
+
+/**
+ * Changes the project's max. packages per grip on a finished plan: stores the
+ * limit (null = only the gripper decides) and recalculates the grips of every
+ * pattern of the active solution with it. Packages keep their positions,
+ * labels and Gefahrgut turns; robot cycles follow the new grips. No geometry
+ * review is needed because the grips are rebuilt for the new limit here.
+ */
+export function applyProjectGripLimit(
+  project: Project,
+  limit: number | null,
+): Project {
+  const packageSpec = { ...project.package };
+  delete packageSpec.maxPackagesPerGrip;
+  let next = normalizeProjectForEditor({
+    ...project,
+    package:
+      limit === null
+        ? packageSpec
+        : { ...packageSpec, maxPackagesPerGrip: limit },
+  });
+  const solution = activeEditorSolution(next);
+  if (!solution) return next;
+  for (const pattern of solution.patterns) {
+    next = applyProjectEditorCommand(next, {
+      type: "recalculate-groups",
+      mode: "order",
+      solutionId: solution.id,
+      patternId: pattern.id,
+      allowShift: false,
+    });
+  }
+  return next;
 }

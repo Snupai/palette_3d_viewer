@@ -1,3 +1,4 @@
+import { dangerousGoodsSidesForLabel } from "~/domain/dangerousGoods";
 import { migrateProject } from "~/domain/project/projectMigration";
 import {
   PROJECT_SCHEMA_VERSION,
@@ -263,6 +264,7 @@ const LABEL_MATCH_TOLERANCE_MM = 2;
 function withPlacementLabels(
   boxes: Box[],
   placements: MaterializedStackResult["packageLayers"][number]["placements"],
+  dangerousGoodsFaceTurns: readonly number[] | null | undefined,
 ): Box[] {
   if (!placements.some(({ labelSide }) => labelSide !== null)) return boxes;
   return boxes.map((box) => {
@@ -278,7 +280,15 @@ function withPlacementLabels(
         bestDistance = distance;
       }
     }
-    return best ? { ...box, labelSide: best.labelSide } : box;
+    if (!best) return box;
+    const dangerousGoodsSides = dangerousGoodsFaceTurns
+      ? dangerousGoodsSidesForLabel(best.labelSide, dangerousGoodsFaceTurns)
+      : [];
+    return {
+      ...box,
+      labelSide: best.labelSide,
+      ...(dangerousGoodsSides.length > 0 ? { dangerousGoodsSides } : {}),
+    };
   });
 }
 
@@ -347,6 +357,7 @@ export function materializedStackToPalletData(
           inputDirection,
         ),
         layer.placements,
+        stack.package.dangerousGoodsFaceTurns,
       ),
       zwischenlage: layer.interlayerBeforeIds.length,
       interlayerThicknessesMm: layer.interlayerBeforeIds.flatMap((sheetId) => {

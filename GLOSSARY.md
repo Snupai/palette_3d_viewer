@@ -24,11 +24,12 @@ import keeps the local original, unlike Browserplan synchronization.
 _Avoid_: synchronization (for legacy local-mode import)
 
 **Gefahrgut (dangerous goods)**:
-A package setting: on each chosen pallet side (top view; all four by default)
-of every layer one outer grip (one or more packages) is turned 180° so the
-back of its packages — the face opposite the label — points outward, while
-every other package keeps its label outward. Mirrored or rotated layers keep
-the back sides on the chosen sides.
+A package setting: the Gefahrgut label sits on chosen faces of the box (by
+default the face opposite the product label). On every side of every layer at
+least one outer package should show it; where none does, one grip at that edge
+turns 180° in place. Product labels never become the minority on a side (half
+and half is allowed). Sides that only show faces without either label (e.g.
+box ends) cannot get it by turning and are flagged in the editor.
 _Avoid_: hazard label side, reversed layer
 
 **Max. packages per grip (Max. Pakete pro Griff)**:

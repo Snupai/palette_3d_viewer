@@ -48,6 +48,7 @@ import {
   buildProjectFromForm,
   palletTemplateFormValues,
   projectToFormValues,
+  withLabelSide,
   zodFieldErrors,
   type ProjectFieldErrors,
   type ProjectFormValues,
@@ -384,6 +385,89 @@ function LabelEdgePicker({
           </button>
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Box faces with the Gefahrgut label, on the same box as the label picker
+ * (seen at the infeed). The product label edge is marked and not selectable;
+ * the other edges toggle, several at once.
+ */
+function DangerousGoodsFacePicker({
+  values,
+  disabled,
+  onChange,
+}: {
+  values: ProjectFormValues;
+  disabled: boolean;
+  onChange: (faces: ProjectFormValues["dangerousGoodsFaces"]) => void;
+}) {
+  const t = useT();
+  const box = packageDimensions(values);
+  const lengthwise = values.inletOrientation === "lengthwise";
+  const along = box ? (lengthwise ? box.length : box.width) : 4;
+  const across = box ? (lengthwise ? box.width : box.length) : 3;
+  const scale = Math.min(150 / along, 90 / across);
+  const width = Math.max(60, along * scale);
+  const height = Math.max(40, across * scale);
+  const labelEdge = values.labelSideAtPickup
+    ? displayedEdgeForPackageSide(
+        values.inletOrientation,
+        values.labelSideAtPickup,
+      )
+    : null;
+  const allEdges = ["top", "right", "bottom", "left"] as const;
+  return (
+    <div className="fw-label-picker">
+      <div
+        className="fw-label-box"
+        style={{ width: `${width}px`, height: `${height}px` }}
+      >
+        {allEdges.map((edge) => {
+          const face = packageSideForDisplayedEdge(
+            values.inletOrientation,
+            edge,
+          );
+          const isLabel = edge === labelEdge;
+          const chosen = values.dangerousGoodsFaces.includes(face);
+          return (
+            <button
+              key={edge}
+              type="button"
+              className={`fw-label-edge fw-label-edge-${edge}${isLabel ? "fw-label-edge-product" : ""}`}
+              aria-pressed={isLabel ? undefined : chosen}
+              aria-label={
+                isLabel
+                  ? t("projectForm.labelEdgeAria", {
+                      side: t(edgeLabelKeys[edge]),
+                    })
+                  : t("projectForm.dangerousGoodsFaceAria", {
+                      side: t(edgeLabelKeys[edge]),
+                    })
+              }
+              disabled={disabled || isLabel}
+              onClick={() =>
+                onChange(
+                  chosen
+                    ? values.dangerousGoodsFaces.filter((item) => item !== face)
+                    : [...values.dangerousGoodsFaces, face],
+                )
+              }
+            >
+              <span className="fw-label-edge-text" aria-hidden="true">
+                {t(edgeLabelKeys[edge])}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="fw-label-flow" aria-hidden="true">
+        {t("projectForm.infeed")}
+        <svg viewBox="0 0 24 12" width="24" height="12">
+          <path d="M0 6h20M15 1l6 5-6 5" fill="none" stroke="currentColor" />
+        </svg>
+      </div>
     </div>
   );
 }
@@ -1191,35 +1275,30 @@ export function GuidedProjectForm({
                       <fieldset
                         className="fw-dg-sides"
                         disabled={saving}
-                        id={id("package.dangerousGoodsSides")}
+                        id={id("package.dangerousGoodsFaces")}
                       >
-                        <legend>{t("projectForm.dangerousGoodsSides")}</legend>
-                        {(["top", "right", "bottom", "left"] as const).map(
-                          (side) => (
-                            <label key={side} className="fw-check">
-                              <input
-                                type="checkbox"
-                                checked={values.dangerousGoodsSides.includes(
-                                  side,
-                                )}
-                                onChange={(event) =>
-                                  set(
-                                    "dangerousGoodsSides",
-                                    event.target.checked
-                                      ? [...values.dangerousGoodsSides, side]
-                                      : values.dangerousGoodsSides.filter(
-                                          (chosen) => chosen !== side,
-                                        ),
-                                  )
-                                }
-                              />
-                              {t(`projectForm.dangerousGoodsSide.${side}`)}
-                            </label>
-                          ),
-                        )}
-                        {visibleError("package.dangerousGoodsSides") ? (
+                        <legend>{t("projectForm.dangerousGoodsFaces")}</legend>
+                        {values.labelSideAtPickup ? (
+                          <>
+                            <DangerousGoodsFacePicker
+                              values={values}
+                              disabled={saving}
+                              onChange={(faces) =>
+                                set("dangerousGoodsFaces", faces)
+                              }
+                            />
+                            <span className="fw-hint">
+                              {t("projectForm.dangerousGoodsFacesHint")}
+                            </span>
+                          </>
+                        ) : (
                           <span className="fw-hint fw-hint-bad">
-                            {visibleError("package.dangerousGoodsSides")}
+                            {t("projectForm.error.dangerousGoodsLabel")}
+                          </span>
+                        )}
+                        {visibleError("package.dangerousGoodsFaces") ? (
+                          <span className="fw-hint fw-hint-bad">
+                            {visibleError("package.dangerousGoodsFaces")}
                           </span>
                         ) : null}
                       </fieldset>
@@ -1236,7 +1315,9 @@ export function GuidedProjectForm({
                   <LabelEdgePicker
                     values={values}
                     disabled={saving}
-                    onChange={(side) => set("labelSideAtPickup", side)}
+                    onChange={(side) =>
+                      setValues((current) => withLabelSide(current, side))
+                    }
                   />
                 </fieldset>
               </div>

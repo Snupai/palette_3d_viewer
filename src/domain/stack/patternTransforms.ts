@@ -1,6 +1,7 @@
 import {
   flipDangerousGoodsPlacement,
-  retargetDangerousGoodsFlips,
+  dangerousGoodsUnits,
+  selectDangerousGoodsFlips,
 } from "~/domain/dangerousGoods";
 import {
   boundingRectangleForPlacements,
@@ -311,7 +312,10 @@ function halfTurn(rotation: Rotation): Rotation {
   return ((rotation + 180) % 360) as Rotation;
 }
 
-/** Turns the grips `retargetDangerousGoodsFlips` picks; same footprints. */
+/**
+ * A transform carries turned grips to other sides; turns further grips so
+ * every side of the copy shows a Gefahrgut face again (same footprints).
+ */
 function retargetDangerousGoods<
   T extends {
     sourcePlacementId: string;
@@ -324,39 +328,27 @@ function retargetDangerousGoods<
   placements: T[],
   packageSize: RectangleSizeMm,
   allowedRotations: readonly Rotation[],
-  sides: readonly Side[] | null,
+  faceTurns: readonly number[] | null,
+  relaxedSides: readonly Side[] = [],
 ): {
   placements: T[];
   flippedGripIds: Set<string>;
   flippedPlacementIds: Set<string>;
 } {
-  if (!sides) {
+  if (!faceTurns) {
     return {
       placements,
       flippedGripIds: new Set(),
       flippedPlacementIds: new Set(),
     };
   }
-  const byGrip = new Map<string, T[]>();
-  const units: T[][] = [];
-  for (const placement of placements) {
-    if (placement.gripId === null) {
-      units.push([placement]);
-      continue;
-    }
-    const unit = byGrip.get(placement.gripId);
-    if (unit) unit.push(placement);
-    else {
-      const created = [placement];
-      byGrip.set(placement.gripId, created);
-      units.push(created);
-    }
-  }
-  const flips = retargetDangerousGoodsFlips(
+  const units = dangerousGoodsUnits(placements);
+  const flips = selectDangerousGoodsFlips(
     units,
     packageSize,
     allowedRotations,
-    sides,
+    faceTurns,
+    relaxedSides,
   );
   const flippedPlacementIds = new Set(
     units.flatMap((unit, index) =>
@@ -388,19 +380,49 @@ export function transformStackPattern(
   inletOrientation: "lengthwise" | "crosswise" = "lengthwise",
   options: {
     /**
-     * Gefahrgut sides of the project. A transform carries back-side grips to
-     * other sides, so the copy re-targets them to these sides.
+     * Gefahrgut faces of the project (quarter turns from the label). A
+     * transform carries turned grips to other sides, so the copy re-checks.
      */
-    dangerousGoodsSides?: readonly Side[] | null;
+    dangerousGoodsFaceTurns?: readonly number[] | null;
+    /**
+     * Sides that show no Gefahrgut label on any layer of the stack: this
+     * layer may turn their outer grip even if no label stays visible there.
+     */
+    dangerousGoodsRelaxedSides?: readonly Side[];
   } = {},
 ): TransformedStackPattern {
   const inputDirection = inletOrientation === "crosswise" ? 1 : 0;
+  const relaxedSides = options.dangerousGoodsRelaxedSides ?? [];
   if (transform === "identity") {
-    const placements = pattern.placements.map((placement) => ({
-      ...placement,
-      positionMm: { ...placement.positionMm },
-    }));
-    const copiedGrips = pattern.grips.map((grip) => ({ ...grip }));
+    // The pattern already carries its Gefahrgut turns; only a relaxed layer
+    // turns more.
+    const { placements, flippedGripIds, flippedPlacementIds } =
+      relaxedSides.length > 0
+        ? retargetDangerousGoods(
+            pattern.placements.map((placement) => ({
+              ...placement,
+              positionMm: { ...placement.positionMm },
+            })),
+            packageSize,
+            pattern.labelOrientationPolicy?.allowedRotations ?? [
+              0, 90, 180, 270,
+            ],
+            options.dangerousGoodsFaceTurns ?? null,
+            relaxedSides,
+          )
+        : {
+            placements: pattern.placements.map((placement) => ({
+              ...placement,
+              positionMm: { ...placement.positionMm },
+            })),
+            flippedGripIds: new Set<string>(),
+            flippedPlacementIds: new Set<string>(),
+          };
+    const copiedGrips = pattern.grips.map((grip) =>
+      flippedGripIds.has(grip.sourceGripId)
+        ? { ...grip, rotation: halfTurn(grip.rotation) }
+        : { ...grip },
+    );
     const plannedGrips = replanGrips(
       pattern,
       placements,
@@ -415,7 +437,12 @@ export function transformStackPattern(
         ...cycle,
         placementIds: [...cycle.placementIds],
         pickPose: { ...cycle.pickPose },
-        placePose: { ...cycle.placePose },
+        placePose: cycle.placementIds.some((id) => flippedPlacementIds.has(id))
+          ? {
+              ...cycle.placePose,
+              rotation: halfTurn(cycle.placePose.rotation),
+            }
+          : { ...cycle.placePose },
         placeApproachDirection: { ...cycle.placeApproachDirection },
       })),
       frameMm: pattern.transformFrameMm,
@@ -492,7 +519,8 @@ export function transformStackPattern(
       transformedPlacements,
       packageSize,
       pattern.labelOrientationPolicy?.allowedRotations ?? [0, 90, 180, 270],
-      options.dangerousGoodsSides ?? null,
+      options.dangerousGoodsFaceTurns ?? null,
+      relaxedSides,
     );
   const transformedGrips = pattern.grips.map((grip) => {
     const moved = transformGrip(grip, frame, transform);

@@ -20,6 +20,7 @@ import {
 import {
   activePatternReference,
   applyProjectEditorCommand,
+  applyProjectGripLimit,
   createProjectEditorFlow,
   placementIdsInMarquee,
   previewGripFromSelection,
@@ -910,11 +911,15 @@ describe("Project editor pattern geometry", () => {
     ]);
   });
 
-  it("warns about pallet sides without a back-side package for dangerous goods", () => {
+  it("warns about pallet sides without a Gefahrgut label for dangerous goods", () => {
     const imported = importedGripProject();
     const hazardous = projectSchema.parse({
       ...imported,
-      package: { ...imported.package, dangerousGoods: true },
+      package: {
+        ...imported.package,
+        dangerousGoods: true,
+        labelSidesAtPickup: ["top"],
+      },
     });
     const sides = (project: typeof hazardous) =>
       validateProjectPattern(project, pattern(project))
@@ -922,7 +927,8 @@ describe("Project editor pattern geometry", () => {
         .map(({ side, severity }) => ({ side, severity }));
 
     expect(sides(imported)).toEqual([]);
-    // Every label faces up, so the bottom row already shows its backs.
+    // Every label faces up and the Gefahrgut label sits opposite, so the
+    // bottom row already shows it.
     expect(sides(hazardous)).toEqual([
       { side: "right", severity: "warning" },
       { side: "top", severity: "warning" },
@@ -938,6 +944,27 @@ describe("Project editor pattern geometry", () => {
       keepPlaceApproach: true,
     });
     expect(sides(flipped).map(({ side }) => side)).toEqual(["right", "left"]);
+  });
+
+  it("regroups a finished plan for a new grip limit without moving packages", () => {
+    // Without a limit the gripper decides (start state with grips).
+    const project = applyProjectGripLimit(editorProject(), null);
+    const sizes = (value: Project) =>
+      pattern(value).grips.map(({ numPackages }) => numPackages);
+    const positions = (value: Project) =>
+      pattern(value).placements.map(({ id, positionMm }) => [id, positionMm]);
+    // The gripper picks up to 250 mm, so two 100 mm packages per grip.
+    expect(sizes(project)).toEqual([2, 2]);
+
+    const single = applyProjectGripLimit(project, 1);
+    expect(single.package.maxPackagesPerGrip).toBe(1);
+    expect(sizes(single)).toEqual([1, 1, 1, 1]);
+    expect(positions(single)).toEqual(positions(project));
+    expect(validateProjectPattern(single, pattern(single))).toEqual([]);
+
+    const unlimited = applyProjectGripLimit(single, null);
+    expect(unlimited.package).not.toHaveProperty("maxPackagesPerGrip");
+    expect(sizes(unlimited)).toEqual([2, 2]);
   });
 
   it("flips a grip's labels by 180° without reversing its place approach", () => {
@@ -2215,7 +2242,11 @@ describe("combined editor model", () => {
     const imported = importedGripProject();
     const hazardous = projectSchema.parse({
       ...imported,
-      package: { ...imported.package, dangerousGoods: true },
+      package: {
+        ...imported.package,
+        dangerousGoods: true,
+        labelSidesAtPickup: ["top"],
+      },
     });
     const model = projectEditorModel(hazardous, "solution-1", "pattern-1");
     expect(model.orderModel).toEqual(
@@ -2232,8 +2263,6 @@ describe("combined editor model", () => {
       ["dangerous-goods-side", "top"],
       ["dangerous-goods-side", "left"],
       ["dangerous-goods-no-label", "bottom"],
-      ["dangerous-goods-no-label", "right"],
-      ["dangerous-goods-no-label", "left"],
     ]);
   });
 

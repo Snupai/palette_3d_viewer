@@ -1,5 +1,8 @@
 import * as THREE from "three";
-import { packageLabelVertices } from "~/components/rob-viewer/packageLabels";
+import {
+  packageDangerousGoodsVertices,
+  packageLabelVertices,
+} from "~/components/rob-viewer/packageLabels";
 import {
   footprintSize,
   layerInterlayerHeightMm,
@@ -238,6 +241,13 @@ export function buildViewerScene(
     }),
   );
   // Printed product label: plain paper patch on the carton face it points to.
+  // Gefahrgut label: red-orange hazard diamond.
+  const dangerousGoodsMaterial = resources.trackMaterial(
+    new THREE.MeshBasicMaterial({
+      color: 0xe8590c,
+      side: THREE.DoubleSide,
+    }),
+  );
   const packageLabelMaterial = resources.trackMaterial(
     new THREE.MeshBasicMaterial({
       color: 0xf6f3ea,
@@ -651,6 +661,21 @@ export function buildViewerScene(
       const labelMesh = new THREE.Mesh(labelGeometry, packageLabelMaterial);
       labelMesh.name = `layer-${layerIndex + 1}-package-labels`;
       solidMesh.add(labelMesh);
+    }
+    const hazardVertices = layer.boxes.flatMap((box) =>
+      packageDangerousGoodsVertices(box, zBottom),
+    );
+    if (hazardVertices.length > 0) {
+      const hazardGeometry = resources.trackGeometry(
+        new THREE.BufferGeometry(),
+      );
+      hazardGeometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(hazardVertices, 3),
+      );
+      const hazardMesh = new THREE.Mesh(hazardGeometry, dangerousGoodsMaterial);
+      hazardMesh.name = `layer-${layerIndex + 1}-dangerous-goods-labels`;
+      solidMesh.add(hazardMesh);
     }
 
     const edgeGeometry = resources.trackGeometry(new THREE.BufferGeometry());

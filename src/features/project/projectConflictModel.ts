@@ -1,4 +1,4 @@
-import { dangerousGoodsSidesOf } from "~/domain/dangerousGoods";
+import { oppositeSide } from "~/domain/dangerousGoods";
 import type { DuplicateProjectInput } from "~/domain/project/projectFactory";
 import type { Project } from "~/domain/project/projectSchema";
 import type { Translate } from "~/i18n";
@@ -324,12 +324,15 @@ function rowSpecs(t: Translate): RowSpec[] {
       id: "dangerousGoods",
       group: "package",
       label: t("conflict.row.dangerousGoods"),
-      value: (project) => {
-        const sides = dangerousGoodsSidesOf(project.package);
-        return sides
-          ? sides.map((side) => t(SIDE_KEYS[side])).join(", ")
-          : yesNo(false);
-      },
+      value: (project) =>
+        project.package.dangerousGoods
+          ? (
+              project.package.dangerousGoodsFaces ??
+              project.package.labelSidesAtPickup.map(oppositeSide)
+            )
+              .map((side) => t(SIDE_KEYS[side]))
+              .join(", ")
+          : yesNo(false),
     },
     {
       id: "labelSides",

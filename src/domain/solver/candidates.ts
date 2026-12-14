@@ -264,7 +264,7 @@ function groupCandidatePlacements(
           suctionPartitions,
           input.package.dimensionsMm,
           input.constraints.allowedRotations,
-          input.constraints.dangerousGoodsSides,
+          input.constraints.dangerousGoodsFaceTurns ?? [2],
         )
       : new Set<number>();
   const partitions = suctionPartitions.map((members, index) =>

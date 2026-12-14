@@ -80,7 +80,12 @@ describe("plan library origins", () => {
       published.getByRole("button", { name: "In diesem Browser kopieren" }),
     );
     expect(p.onCopyToBrowser).toHaveBeenCalledWith("same-id");
-    fireEvent.click(local.getByRole("button", { name: "Löschen" }));
+    const deleteItem = local.getByRole("button", { name: "Löschen" });
+    const menu = deleteItem.closest("details")!;
+    menu.open = true;
+    fireEvent.click(deleteItem);
+    // Choosing an action closes the "More actions" menu.
+    expect(menu.open).toBe(false);
     const confirm = local.getByRole("alert");
     fireEvent.click(within(confirm).getByRole("button", { name: "Löschen" }));
     expect(p.onDelete).toHaveBeenCalledWith("browser:same-id");

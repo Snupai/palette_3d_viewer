@@ -17,7 +17,6 @@ import type {
   StackMaterializationInput,
   StackPattern,
 } from "~/domain/stack/types";
-import type { Side } from "~/domain/palletTypes";
 
 const transformSpy = vi.mocked(transformStackPattern);
 
@@ -145,10 +144,10 @@ function layer(
 function input(
   overrides: Partial<StackMaterializationInput> & {
     packageSize?: { length: number; width: number; height: number };
-    dangerousGoodsSides?: readonly Side[] | null;
+    dangerousGoodsFaceTurns?: readonly number[] | null;
   },
 ): StackMaterializationInput {
-  const { packageSize, dangerousGoodsSides, ...rest } = overrides;
+  const { packageSize, dangerousGoodsFaceTurns, ...rest } = overrides;
   return {
     package: {
       shape: "cuboid",
@@ -156,7 +155,7 @@ function input(
       weightKg: 1,
       weightProvenance: derived,
       inletOrientation: "lengthwise",
-      dangerousGoodsSides: dangerousGoodsSides ?? null,
+      dangerousGoodsFaceTurns: dangerousGoodsFaceTurns ?? null,
     },
     pallet: null,
     resources: {
@@ -253,7 +252,7 @@ describe("materializeStack transform reuse", () => {
     const size = { length: 100, width: 100, height: 20 };
     const reference = (transform: StackLayerTransform) =>
       transformStackPattern(pattern, transform, size, "lengthwise", {
-        dangerousGoodsSides: null,
+        dangerousGoodsFaceTurns: null,
       });
     const strip = (layerId: string, value: unknown) =>
       JSON.parse(
@@ -351,11 +350,11 @@ describe("materializeStack transform reuse", () => {
 
   it("keeps Gefahrgut back sides on every mirrored layer while reusing the transform", () => {
     const pattern = hazardousPattern();
-    const labels = (sides: readonly Side[] | null) =>
+    const labels = (faceTurns: readonly number[] | null) =>
       materializeStack(
         input({
           packageSize: { length: 100, width: 50, height: 10 },
-          dangerousGoodsSides: sides,
+          dangerousGoodsFaceTurns: faceTurns,
           patterns: [pattern],
           layers: [
             layer("L1", pattern.ref),
@@ -374,7 +373,7 @@ describe("materializeStack transform reuse", () => {
       );
     const mirroredWithBottom = [
       [50, 75, "top", 0],
-      [150, 75, "top", 0],
+      [150, 75, "bottom", 180],
       [250, 75, "top", 0],
       [50, 25, "bottom", 0],
       [150, 25, "top", 180],
@@ -389,18 +388,75 @@ describe("materializeStack transform reuse", () => {
       [250, 25, "bottom", 0],
     ];
 
-    const withSides = labels(["bottom"]);
-    expect(transformSpy).toHaveBeenCalledTimes(2);
+    const withSides = labels([2]);
+    // Identity and mirror once each; then the mirrored layers 2 and 4 share
+    // one relaxed transform, because no layer can show Gefahrgut on the
+    // left/right ends (boxes there show only their sides with labels up/down).
+    expect(transformSpy).toHaveBeenCalledTimes(3);
     expect(transformSpy.mock.calls[1]![4]).toEqual({
-      dangerousGoodsSides: ["bottom"],
+      dangerousGoodsFaceTurns: [2],
+    });
+    expect(transformSpy.mock.calls[2]![4]).toEqual({
+      dangerousGoodsFaceTurns: [2],
+      dangerousGoodsRelaxedSides: ["right", "left"],
     });
     expect(withSides[1]).toEqual(mirroredWithBottom);
     expect(withSides[3]).toEqual(mirroredWithBottom);
-    // A separate call with other sides does not reuse the earlier result.
+    // A separate call without Gefahrgut does not reuse the earlier result.
     const plain = labels(null);
-    expect(transformSpy).toHaveBeenCalledTimes(4);
+    expect(transformSpy).toHaveBeenCalledTimes(5);
     expect(plain[1]).toEqual(mirroredPlain);
     expect(plain[3]).toEqual(mirroredPlain);
+  });
+
+  it("shows Gefahrgut on alternate layers where one layer cannot share labels", () => {
+    // Every layer: the left edge has a single labelled package (label left),
+    // so turning it within one layer would leave that side without label.
+    const box = (
+      x: number,
+      y: number,
+      labelSide: "left" | "right" | "bottom" | "top",
+    ) => ({
+      sourcePlacementId: `p-${x}-${y}`,
+      sequence: 0,
+      positionMm: { x, y },
+      rotation: 0 as const,
+      gripId: null,
+      labelSide,
+    });
+    const pattern: StackPattern = {
+      ...hazardousPattern(),
+      ref: "sparse-left",
+      placements: [
+        box(50, 25, "bottom"),
+        box(50, 75, "left"),
+        box(50, 125, "top"),
+        box(150, 25, "bottom"),
+        box(150, 75, "right"),
+        box(150, 125, "top"),
+      ],
+      transformFrameMm: { minX: 0, minY: 0, maxX: 200, maxY: 150 },
+    };
+    const result = materializeStack(
+      input({
+        packageSize: { length: 100, width: 50, height: 10 },
+        dangerousGoodsFaceTurns: [2],
+        patterns: [pattern],
+        layers: ["L1", "L2", "L3", "L4"].map((id) => layer(id, pattern.ref)),
+      }),
+    );
+    const leftLabel = (index: number) =>
+      result.packageLayers[index]!.placements.find(
+        ({ positionMm }) => positionMm.x === 50 && positionMm.y === 75,
+      )!.labelSide;
+    // Layers 1 and 3 keep the label on the left, layers 2 and 4 turn it so
+    // the Gefahrgut label (opposite) faces left.
+    expect([0, 1, 2, 3].map(leftLabel)).toEqual([
+      "left",
+      "right",
+      "left",
+      "right",
+    ]);
   });
 
   it("resolves the special top layer and reports missing references per layer", () => {

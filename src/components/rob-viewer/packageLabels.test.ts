@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { packageLabelVertices } from "~/components/rob-viewer/packageLabels";
+import {
+  packageDangerousGoodsVertices,
+  packageLabelVertices,
+} from "~/components/rob-viewer/packageLabels";
 import type { Box } from "~/domain/palletTypes";
 
 // 100 mm along X, 50 mm along Y, 40 mm high, centred on the origin.
@@ -54,5 +57,22 @@ describe("package label patches", () => {
   it("draws nothing without a label", () => {
     expect(packageLabelVertices(box(null), 0)).toEqual([]);
     expect(packageLabelVertices(box(undefined), 0)).toEqual([]);
+  });
+
+  it("draws the Gefahrgut diamond centred on each face it faces", () => {
+    const hazardous = {
+      ...box("left"),
+      dangerousGoodsSides: ["right" as const],
+    };
+    // 50 mm deep face, 40 mm high: half-diagonal 40 × 0.22 = 8.8 mm.
+    expect(corners(packageDangerousGoodsVertices(hazardous, 0))).toEqual([
+      [50.8, 0, 28.8],
+      [50.8, 8.8, 20],
+      [50.8, 0, 11.2],
+      [50.8, 0, 28.8],
+      [50.8, 0, 11.2],
+      [50.8, -8.8, 20],
+    ]);
+    expect(packageDangerousGoodsVertices(box("left"), 0)).toEqual([]);
   });
 });

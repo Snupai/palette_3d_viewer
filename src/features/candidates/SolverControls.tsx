@@ -120,6 +120,8 @@ function solverProjectKey(project: Project): string {
       input.constraints?.allowedRotations,
       selectedGripper?.id ?? null,
       selectedGripper?.maxPickupLengthMm ?? null,
+      project.package.maxPackagesPerGrip ?? null,
+      input.constraints?.dangerousGoodsFaceTurns ?? null,
     ]);
   } catch {
     return JSON.stringify([
@@ -454,6 +456,7 @@ export function SolverControls({
   );
   const previousInletOrientationRef = useRef(project.package.inletOrientation);
   const previousMultiPickAllowedRef = useRef(project.package.multiPickAllowed);
+  const previousMaxPerGripRef = useRef(project.package.maxPackagesPerGrip);
   const previousLabelMetadataRef = useRef(
     JSON.stringify(project.package.labelSidesAtPickup),
   );
@@ -517,6 +520,8 @@ export function SolverControls({
       previousInletOrientationRef.current !== project.package.inletOrientation;
     const multiPickAllowedChanged =
       previousMultiPickAllowedRef.current !== project.package.multiPickAllowed;
+    const maxPerGripChanged =
+      previousMaxPerGripRef.current !== project.package.maxPackagesPerGrip;
     const labelMetadata = JSON.stringify(project.package.labelSidesAtPickup);
     const labelMetadataChanged =
       previousLabelMetadataRef.current !== labelMetadata;
@@ -525,6 +530,7 @@ export function SolverControls({
       !packageDimensionsChanged &&
       !inletOrientationChanged &&
       !multiPickAllowedChanged &&
+      !maxPerGripChanged &&
       !labelMetadataChanged
     ) {
       return;
@@ -534,6 +540,7 @@ export function SolverControls({
     previousPackageDimensionsRef.current = packageDimensions;
     previousInletOrientationRef.current = project.package.inletOrientation;
     previousMultiPickAllowedRef.current = project.package.multiPickAllowed;
+    previousMaxPerGripRef.current = project.package.maxPackagesPerGrip;
     previousLabelMetadataRef.current = labelMetadata;
     if (projectChanged) {
       setDraft(initialDraft(project));
@@ -560,9 +567,11 @@ export function SolverControls({
         multiPickAllowed: multiPickAllowedChanged
           ? project.package.multiPickAllowed
           : current.multiPickAllowed,
-        groupLimitEdited: multiPickAllowedChanged
-          ? false
-          : current.groupLimitEdited,
+        // A new project grip limit replaces a hand-edited group size.
+        groupLimitEdited:
+          multiPickAllowedChanged || maxPerGripChanged
+            ? false
+            : current.groupLimitEdited,
         unrotatedPackageLabelSide: labelMetadataChanged
           ? configuredLabelSide(project)
           : current.unrotatedPackageLabelSide,

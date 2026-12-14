@@ -1150,4 +1150,45 @@ describe("SolverControls", () => {
     );
     expect(limit).toHaveProperty("value", "3");
   });
+
+  it("applies a lowered project grip limit to the group size and the run key", async () => {
+    const base = project();
+    const builtin = getDefaultEquipmentProfile().gripper;
+    const configured = {
+      ...base,
+      grippers: [builtin],
+      selectedGripperId: builtin.id,
+      package: {
+        ...base.package,
+        multiPickAllowed: true,
+        dimensionsMm: { length: 147, width: 104, height: 139 },
+      },
+    };
+    const onReset = vi.fn();
+    const { rerender } = render(
+      <SolverControls
+        project={configured}
+        onApplyPackageInputs={async () => configured}
+        onResult={vi.fn()}
+        onReset={onReset}
+      />,
+    );
+    const limit = screen.getByLabelText("Automatisches Gruppenlimit");
+    expect(limit).toHaveProperty("value", "3");
+    // A hand-edited size does not survive a new project limit.
+    fireEvent.change(limit, { target: { value: "3" } });
+
+    const limited = updateProject(configured, {
+      package: { ...configured.package, maxPackagesPerGrip: 2 },
+    });
+    rerender(
+      <SolverControls
+        project={limited}
+        onApplyPackageInputs={async () => limited}
+        onResult={vi.fn()}
+        onReset={onReset}
+      />,
+    );
+    await waitFor(() => expect(limit).toHaveProperty("value", "2"));
+  });
 });

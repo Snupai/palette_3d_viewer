@@ -12,8 +12,13 @@ import {
 import {
   blueLinePath,
   gripDeltaArrow,
+  dangerousGoodsMarkerPath,
   labelTagRect,
 } from "~/components/layer-editor/gripVisualGeometry";
+import {
+  dangerousGoodsFaceTurnsOf,
+  dangerousGoodsSidesForLabel,
+} from "~/domain/dangerousGoods";
 import { placementRectangleBounds } from "~/domain/geometry";
 import { parseBlueLine } from "~/domain/palletGeometry";
 import type { LayerPattern, Project } from "~/domain/project/projectSchema";
@@ -195,6 +200,7 @@ export function PatternCanvas({
     return gripPlacementIds.get(placement.gripId) ?? [placementId];
   };
   const invalidIds = new Set(invalidPlacementIds ?? []);
+  const dangerousGoodsFaceTurns = dangerousGoodsFaceTurnsOf(project.package);
 
   // Grip selection: the first click picks the whole grip, a click on a package
   // of the grip that is already selected narrows the selection to it.
@@ -584,12 +590,19 @@ export function PatternCanvas({
               rectWidth,
               rectHeight,
             );
-            const labelTag = labelTagRect(placement.labelSide, {
+            const footprint = {
               left: x,
               right: x + rectWidth,
               top: y,
               bottom: y + rectHeight,
-            });
+            };
+            const labelTag = labelTagRect(placement.labelSide, footprint);
+            const hazardSides = dangerousGoodsFaceTurns
+              ? dangerousGoodsSidesForLabel(
+                  placement.labelSide,
+                  dangerousGoodsFaceTurns,
+                )
+              : [];
             return (
               <g key={placement.id} data-placement-id={placement.id}>
                 <rect
@@ -655,6 +668,15 @@ export function PatternCanvas({
                     pointerEvents="none"
                   />
                 ) : null}
+                {hazardSides.map((side) => (
+                  <path
+                    key={side}
+                    data-testid={`dangerous-goods-${placement.id}-${side}`}
+                    d={dangerousGoodsMarkerPath(side, footprint)}
+                    fill="#e8590c"
+                    pointerEvents="none"
+                  />
+                ))}
                 {path ? (
                   <path
                     d={path}

@@ -1,4 +1,8 @@
-import { resolveSuctionRemainderPolicy } from "~/domain/project/equipmentProfiles";
+import { dangerousGoodsFaceTurnsOf } from "~/domain/dangerousGoods";
+import {
+  resolveAutomaticSuctionGroupLimit,
+  resolveSuctionRemainderPolicy,
+} from "~/domain/project/equipmentProfiles";
 import {
   createEffectivePalletEnvelope,
   symmetricSideAllowance,
@@ -63,14 +67,22 @@ export function createLayerSolverInputFromProject(
         project.package.labelSidesAtPickup.length === 1
           ? project.package.labelSidesAtPickup[0]!
           : null,
-      ...(project.package.dangerousGoods
+      ...(dangerousGoodsFaceTurnsOf(project.package)
         ? {
             dangerousGoods: true,
-            ...(project.package.dangerousGoodsSides
-              ? {
-                  dangerousGoodsSides: [...project.package.dangerousGoodsSides],
-                }
-              : {}),
+            dangerousGoodsFaceTurns: [
+              ...dangerousGoodsFaceTurnsOf(project.package)!,
+            ],
+          }
+        : {}),
+      // A project grip limit changes the grips the solver forms, so it is part
+      // of the solver input (and of every signature built from it).
+      ...(project.package.maxPackagesPerGrip
+        ? {
+            provisionalPackagesPerCycle: resolveAutomaticSuctionGroupLimit(
+              project.package,
+              selectedGripper,
+            ),
           }
         : {}),
       ...constraintOverrides,

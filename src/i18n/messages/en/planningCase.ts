@@ -2,6 +2,14 @@ import type { planningCaseDe } from "../de/planningCase";
 
 export const planningCaseEn = {
   // Workbench
+  "planningCase.gripLimit": "Max. packages per grip",
+  "planningCase.gripLimitApply": "Apply",
+  "planningCase.gripLimitApplying": "Applying…",
+  "planningCase.gripLimitFailed":
+    "The grip limit could not be applied: {message}",
+  "planningCase.gripLimitHint":
+    "Regroups the grips of the saved plan; packages stay in place. Empty: the gripper decides.",
+  "planningCase.gripLimitPlaceholder": "Gripper limit",
   "planningCase.loading3d": "Loading 3D view …",
   "planningCase.yourLayer": "Your layer",
   "planningCase.packageAndPallet": "Package & pallet",

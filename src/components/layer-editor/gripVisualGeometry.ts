@@ -165,3 +165,30 @@ export function gripDeltaArrow(
     labelY: center.y + unitY * labelDistance + unitX * 16,
   };
 }
+
+/**
+ * Gefahrgut marker in the top view: a small diamond inside the footprint,
+ * pressed against the side the Gefahrgut label faces. SVG path (y down).
+ */
+export function dangerousGoodsMarkerPath(
+  side: "top" | "right" | "bottom" | "left",
+  bounds: SvgFootprintBounds,
+): string {
+  const width = bounds.right - bounds.left;
+  const height = bounds.bottom - bounds.top;
+  const half = (Math.min(width, height) * 14) / 100;
+  const inset = (Math.min(width, height) * 6) / 100 + half;
+  const cx =
+    side === "left"
+      ? bounds.left + inset
+      : side === "right"
+        ? bounds.right - inset
+        : (bounds.left + bounds.right) / 2;
+  const cy =
+    side === "top"
+      ? bounds.top + inset
+      : side === "bottom"
+        ? bounds.bottom - inset
+        : (bounds.top + bounds.bottom) / 2;
+  return `M ${cx} ${cy - half} L ${cx + half} ${cy} L ${cx} ${cy + half} L ${cx - half} ${cy} Z`;
+}

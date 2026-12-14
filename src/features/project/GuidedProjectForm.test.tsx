@@ -180,14 +180,14 @@ describe("GuidedProjectForm (inline ProjectDialog)", () => {
     type("Höhe", "150");
     fireEvent.click(screen.getByRole("button", { name: /^Einlauf, Etikett/ }));
     fireEvent.click(screen.getByLabelText("Quer"));
-    fireEvent.click(screen.getByRole("button", { name: "Etikett oben" }));
+    fireEvent.click(screen.getByRole("button", { name: "Etikett hinten" }));
     fireEvent.click(screen.getByRole("button", { name: "Nur speichern" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0]?.[0]).toMatchObject({
       project: {
         package: {
           inletOrientation: "crosswise",
-          // The top edge at a crosswise infeed is the package's right side.
+          // The back (top) edge at a crosswise infeed is the package's right side.
           labelSidesAtPickup: ["right"],
         },
       },

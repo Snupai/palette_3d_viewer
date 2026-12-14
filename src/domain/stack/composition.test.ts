@@ -215,7 +215,7 @@ describe("stack composition transforms", () => {
     });
   });
 
-  it("keeps Gefahrgut back sides on the chosen sides of a mirrored layer", () => {
+  it("keeps a Gefahrgut face on every side of a mirrored layer", () => {
     // 3 × 2 packages of 100 × 50; the bottom row's middle package shows its
     // back (label top, turned 180°).
     const box = (
@@ -243,13 +243,13 @@ describe("stack composition transforms", () => {
       ],
       transformFrameMm: { minX: 0, minY: 0, maxX: 300, maxY: 100 },
     };
-    const labels = (sides: readonly ("bottom" | "top")[] | null) =>
+    const labels = (faceTurns: readonly number[] | null) =>
       transformStackPattern(
         hazardous,
         "mirror-y",
         { length: 100, width: 50 },
         "lengthwise",
-        { dangerousGoodsSides: sides },
+        { dangerousGoodsFaceTurns: faceTurns },
       ).placements.map(({ positionMm, labelSide, rotation }) => [
         positionMm.x,
         positionMm.y,
@@ -266,10 +266,11 @@ describe("stack composition transforms", () => {
       [150, 25, "bottom", 0],
       [250, 25, "bottom", 0],
     ]);
-    // With only the bottom side chosen it stays at the bottom.
-    expect(labels(["bottom"])).toEqual([
+    // With Gefahrgut (label opposite the product label) the bottom of the
+    // mirrored copy lost its Gefahrgut face, so one bottom package turns too.
+    expect(labels([2])).toEqual([
       [50, 75, "top", 0],
-      [150, 75, "top", 0],
+      [150, 75, "bottom", 180],
       [250, 75, "top", 0],
       [50, 25, "bottom", 0],
       [150, 25, "top", 180],

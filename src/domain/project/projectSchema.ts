@@ -74,10 +74,20 @@ export const packageSpecSchema = z
      * of its packages (the face opposite the label) instead of the label.
      */
     dangerousGoods: z.boolean().optional(),
-    /** Pallet sides that need a back side; absent = all four. */
-    dangerousGoodsSides: z
+    /**
+     * Box faces carrying the Gefahrgut label, in the frame of
+     * `labelSidesAtPickup`; absent = the face opposite the product label.
+     */
+    dangerousGoodsFaces: z
       .array(z.enum(["top", "right", "bottom", "left"]))
       .min(1)
+      .optional(),
+    /**
+     * Superseded pallet-side choice from an unreleased build; still accepted
+     * so plans saved with it load, ignored everywhere and dropped on save.
+     */
+    dangerousGoodsSides: z
+      .array(z.enum(["top", "right", "bottom", "left"]))
       .optional(),
   })
   .strict()
@@ -89,6 +99,24 @@ export const packageSpecSchema = z
         code: z.ZodIssueCode.custom,
         path: ["labelSidesAtPickup"],
         message: "must not contain duplicate sides",
+      });
+    }
+    if (value.dangerousGoods && value.labelSidesAtPickup.length !== 1) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["dangerousGoods"],
+        message: "dangerous goods need exactly one label side",
+      });
+    }
+    if (
+      value.dangerousGoodsFaces?.some((face) =>
+        value.labelSidesAtPickup.includes(face),
+      )
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["dangerousGoodsFaces"],
+        message: "the dangerous goods label cannot sit on the label face",
       });
     }
   });

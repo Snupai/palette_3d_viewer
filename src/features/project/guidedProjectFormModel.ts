@@ -53,7 +53,8 @@ export const fieldPathByValue: Partial<
   packageClearanceMm: "package.clearanceMm",
   inletOrientation: "package.inletOrientation",
   maxPackagesPerGrip: "package.maxPackagesPerGrip",
-  dangerousGoodsSides: "package.dangerousGoodsSides",
+  dangerousGoodsFaces: "package.dangerousGoodsFaces",
+  dangerousGoods: "package.dangerousGoods",
   palletName: "pallet.name",
   palletId: "pallet.id",
   palletLengthMm: "pallet.dimensionsMm.length",
@@ -110,6 +111,10 @@ const fieldErrorMessages = [
   [/^Expected number/i, "projectForm.error.number"],
   [/^Expected integer/i, "projectForm.error.wholeNumber"],
   [/^Array must contain at least 1 element/i, "projectForm.error.noSide"],
+  [
+    /^dangerous goods need exactly one label side$/i,
+    "projectForm.error.dangerousGoodsLabel",
+  ],
   [/^Number must be finite$/i, "projectForm.error.finite"],
   [/^String must contain at least 1 character/i, "projectForm.error.empty"],
   [/^String must contain at most/i, "projectForm.error.tooLong"],
@@ -370,13 +375,11 @@ export function sectionSummary(
             : t("projectForm.summary.singleGrip"),
         }) +
         (values.dangerousGoods
-          ? values.dangerousGoodsSides.length === 4
-            ? t("projectForm.summary.dangerousGoods")
-            : t("projectForm.summary.dangerousGoodsSides", {
-                sides: values.dangerousGoodsSides
-                  .map((side) => t(`projectForm.side.${side}`))
-                  .join("/"),
-              })
+          ? t("projectForm.summary.dangerousGoodsFaces", {
+              faces: values.dangerousGoodsFaces
+                .map((face) => labelSideLabel(face, values.inletOrientation, t))
+                .join("/"),
+            })
           : "")
       );
     case "meta": {

@@ -274,6 +274,8 @@ describe("candidate finalization output pin", () => {
   const digest = (value: unknown) =>
     createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+  // Gefahrgut pins follow the current rule (Gefahrgut label opposite the
+  // product label, half and half allowed); update them on purpose only.
   it.each([
     [
       "pallet-symmetry",
@@ -295,17 +297,17 @@ describe("candidate finalization output pin", () => {
       "pallet-symmetry",
       true,
       143,
-      "candidate-v1-04d82d27a3108b6b",
-      "geometry-v1-8991ed7f0a169011",
-      "99faa090ebbdbc4c81e9fd06f271300eb8fbcc4ad05ba89a8ff576ac36f80b16",
+      "candidate-v1-0878cbf9afeb4879",
+      "geometry-v1-0f4b48ca7611cbb2",
+      "9955522a76d8397d94830a57f7b3da4d7f4be799f9226ba6975b9effaabdafa7",
     ],
     [
       "identity",
       true,
       192,
-      "candidate-v1-04d82d27a3108b6b",
-      "geometry-v1-8991ed7f0a169011",
-      "84a9e55881b371f54ec230af0bb8318a62f4632615ac03a9f67acd7956f25501",
+      "candidate-v1-010cf5f79a45be7d",
+      "geometry-v1-8a3a5cbab545e1e9",
+      "6ca7af6876c45e95bf29536f657ef48fc9d03f4e62c97f4d6e9a6b2b9157a244",
     ],
   ] as const)(
     "keeps %s output (dangerous goods: %s) byte-identical",

@@ -27,6 +27,8 @@ export interface Box {
    * printed label; absent for legacy .rob data.
    */
   labelSide?: Side | Corner | null;
+  /** Sides of the pallet the Gefahrgut label faces (planner projects only). */
+  dangerousGoodsSides?: Side[];
 }
 
 export interface Grip {

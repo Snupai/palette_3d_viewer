@@ -94,7 +94,77 @@ export type PlanningCaseWorkbenchProps = {
   editDisabledReason?: string | null;
   /** Creation can target a different origin than the open plan. */
   createDisabledReason?: string | null;
+  /**
+   * Saves a new max. packages per grip on the finished plan and regroups its
+   * patterns (null = only the gripper decides).
+   */
+  onApplyGripLimit?: (limit: number | null) => Promise<void>;
 };
+
+/** Max. packages per grip on the finished plan, applied in place. */
+function GripLimitControl({
+  value,
+  disabledReason,
+  onApply,
+}: {
+  value: number | null;
+  disabledReason: string | null;
+  onApply: (limit: number | null) => Promise<void>;
+}) {
+  const t = useT();
+  const [draft, setDraft] = useState(value === null ? "" : String(value));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setDraft(value === null ? "" : String(value)), [value]);
+  const trimmed = draft.trim();
+  const parsed = trimmed === "" ? null : Number(trimmed);
+  const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1);
+  const changed = parsed !== value;
+  const apply = async () => {
+    if (!valid || !changed || busy) return;
+    setBusy(true);
+    try {
+      await onApply(parsed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="grip-limit"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void apply();
+      }}
+    >
+      <label htmlFor="finished-grip-limit">{t("planningCase.gripLimit")}</label>
+      <div className="grip-limit-row">
+        <input
+          id="finished-grip-limit"
+          type="number"
+          min={1}
+          step={1}
+          inputMode="numeric"
+          placeholder={t("planningCase.gripLimitPlaceholder")}
+          value={draft}
+          disabled={Boolean(disabledReason) || busy}
+          aria-invalid={valid ? undefined : true}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button
+          type="submit"
+          className="ui-btn"
+          disabled={Boolean(disabledReason) || busy || !valid || !changed}
+          title={disabledReason ?? undefined}
+        >
+          {busy
+            ? t("planningCase.gripLimitApplying")
+            : t("planningCase.gripLimitApply")}
+        </button>
+      </div>
+      <span className="fw-hint">{t("planningCase.gripLimitHint")}</span>
+    </form>
+  );
+}
 
 export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
   const t = useT();
@@ -367,6 +437,13 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
                   </dd>
                 </div>
               </dl>
+              {p.onApplyGripLimit && project?.package.multiPickAllowed ? (
+                <GripLimitControl
+                  value={project.package.maxPackagesPerGrip ?? null}
+                  disabledReason={p.editDisabledReason ?? null}
+                  onApply={p.onApplyGripLimit}
+                />
+              ) : null}
               <div className="viewer-buttons">
                 <button
                   className="ui-btn"

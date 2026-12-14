@@ -63,3 +63,39 @@ export function packageLabelVertices(box: Box, zBottom: number): number[] {
   }
   return vertices;
 }
+
+/** Gefahrgut diamond: centred on the face, half-diagonal of this share. */
+const HAZARD_HALF_SPAN = 0.22;
+
+/**
+ * Triangle vertices of the Gefahrgut label: a diamond (hazard placard shape)
+ * centred on every carton face it faces, just outside the carton.
+ */
+export function packageDangerousGoodsVertices(
+  box: Box,
+  zBottom: number,
+): number[] {
+  const sides = box.dangerousGoodsSides;
+  if (!sides || sides.length === 0) return [];
+  const { width, length } = footprintSize(box);
+  const cx = box.rect.x;
+  const cy = box.rect.y;
+  const zc = zBottom + box.height / 2;
+  const vertices: number[] = [];
+  for (const face of sides) {
+    const across = face === "left" || face === "right" ? length : width;
+    const h = Math.min(across, box.height) * HAZARD_HALF_SPAN;
+    if (face === "left" || face === "right") {
+      const x =
+        cx + (face === "right" ? 1 : -1) * (width / 2 + LABEL_FACE_OFFSET_MM);
+      vertices.push(x, cy, zc + h, x, cy + h, zc, x, cy, zc - h);
+      vertices.push(x, cy, zc + h, x, cy, zc - h, x, cy - h, zc);
+    } else {
+      const y =
+        cy + (face === "top" ? 1 : -1) * (length / 2 + LABEL_FACE_OFFSET_MM);
+      vertices.push(cx, y, zc + h, cx + h, y, zc, cx, y, zc - h);
+      vertices.push(cx, y, zc + h, cx, y, zc - h, cx - h, y, zc);
+    }
+  }
+  return vertices;
+}

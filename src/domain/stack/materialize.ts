@@ -1,3 +1,8 @@
+import {
+  dangerousGoodsMissingSides,
+  dangerousGoodsUnits,
+} from "~/domain/dangerousGoods";
+import type { Side } from "~/domain/palletTypes";
 import { applySpecialTopLayer } from "~/domain/stack/composition";
 import {
   resolveBaseSheet,
@@ -123,32 +128,68 @@ export function materializeStack(
   // Results are read-only here: every layer below copies what it keeps.
   const transformCache = new Map<
     StackPattern,
-    Map<StackLayerTransform, TransformedStackPattern>
+    Map<string, TransformedStackPattern>
   >();
-  const transformOptions = {
-    dangerousGoodsSides: input.package.dangerousGoodsSides ?? null,
-  };
+  const dangerousGoodsFaceTurns = input.package.dangerousGoodsFaceTurns ?? null;
+  // Gefahrgut sides relaxed on alternate layers (see below); one set per call.
+  let relaxedSides: readonly Side[] = [];
   const cachedTransform = (
     pattern: StackPattern,
     transform: StackLayerTransform,
+    relaxed = false,
   ): TransformedStackPattern => {
+    const key = relaxed ? `${transform}:relaxed` : transform;
     let byTransform = transformCache.get(pattern);
-    const cached = byTransform?.get(transform);
+    const cached = byTransform?.get(key);
     if (cached) return cached;
     const transformed = transformStackPattern(
       pattern,
       transform,
       input.package.dimensionsMm,
       input.package.inletOrientation,
-      transformOptions,
+      {
+        dangerousGoodsFaceTurns,
+        ...(relaxed ? { dangerousGoodsRelaxedSides: relaxedSides } : {}),
+      },
     );
     if (!byTransform) {
       byTransform = new Map();
       transformCache.set(pattern, byTransform);
     }
-    byTransform.set(transform, transformed);
+    byTransform.set(key, transformed);
     return transformed;
   };
+
+  // Gefahrgut: a pallet side whose few outward labels cannot be shared within
+  // a layer would never show a Gefahrgut label. Such sides (missing on every
+  // layer) may turn their outer grip on every second layer instead, so the
+  // stack shows labels and Gefahrgut on alternate layers.
+  if (dangerousGoodsFaceTurns && resolvedLayers.length > 1) {
+    const missingPerLayer: Side[][] = [];
+    for (const layer of resolvedLayers) {
+      const pattern = patternsByRef.get(layer.patternRef);
+      if (!pattern) continue;
+      let transformed: TransformedStackPattern;
+      try {
+        transformed = cachedTransform(pattern, layer.transform);
+      } catch {
+        continue;
+      }
+      missingPerLayer.push(
+        dangerousGoodsMissingSides(
+          dangerousGoodsUnits(transformed.placements),
+          input.package.dimensionsMm,
+          dangerousGoodsFaceTurns,
+        ),
+      );
+    }
+    relaxedSides =
+      missingPerLayer.length > 0
+        ? missingPerLayer[0]!.filter((side) =>
+            missingPerLayer.every((missing) => missing.includes(side)),
+          )
+        : [];
+  }
 
   const physicalSequence: MaterializedPhysicalItem[] = [];
   const packageLayers: MaterializedPackageLayer[] = [];
@@ -285,7 +326,11 @@ export function materializeStack(
     } else {
       let transformed;
       try {
-        transformed = cachedTransform(pattern, layer.transform);
+        transformed = cachedTransform(
+          pattern,
+          layer.transform,
+          relaxedSides.length > 0 && layerIndex % 2 === 1,
+        );
       } catch (cause) {
         warnings.push(
           invalidInputWarning(

@@ -466,6 +466,18 @@
   background: var(--carton-top);
   border: 1px solid var(--carton-edge);
 }
+/* Gefahrgut face picker: the product label edge is shown, not selectable. */
+.fw-label-edge-product {
+  cursor: default;
+}
+.fw-label-edge-product::after,
+.fw-label-edge-product:hover::after {
+  border: 0;
+  background: var(--measure);
+}
+.fw-label-edge-product .fw-label-edge-text {
+  color: var(--ink);
+}
 .fw-label-edge {
   position: absolute;
   border: 0;
@@ -1295,4 +1307,28 @@
 /* The footer hint only carries warnings; without one it takes no row. */
 .fw-footer-hint:empty {
   display: none;
+}
+
+/* Max. packages per grip on the finished plan overview. */
+.grip-limit {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 4px;
+}
+.grip-limit label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.grip-limit-row {
+  display: flex;
+  gap: 8px;
+}
+.grip-limit-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--ink);
 }
