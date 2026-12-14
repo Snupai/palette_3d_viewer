@@ -56,6 +56,7 @@ export function toneForLedgerStatus(status: LedgerStatus): StatusTone {
 }
 
 export type ReadinessStatus =
+  | "pending"
   | "complete"
   | "needs-input"
   | "engineering"
@@ -71,6 +72,7 @@ export function toneForReadiness(status: ReadinessStatus): StatusTone {
     case "warning":
       return "caution";
     case "engineering":
+    case "pending":
       return "info";
     case "not-checked":
       return "unknown";

@@ -132,6 +132,8 @@ export const projectDe = {
     "Das mitgelieferte Standard-Ausrüstungsprofil ist gewählt; die aktuellen Prüfungen belegen keine kalibrierte Produktionsreife.",
   "project.ledger.robotObserved":
     "Die Roboterprüfungen wurden mit unverifizierten oder unkalibrierten Einschränkungen abgeschlossen.",
+  "project.ledger.robotPending":
+    "Die UR10e-Kinematik wird noch geprüft; bis dahin wird keine Roboterbereitschaft zugesichert.",
   "project.ledger.robotSkipped":
     "Es wird keine Roboterbereitschaft zugesichert, weil mindestens eine Arbeitsraumprüfung nicht ausgeführt wurde.",
   "project.ledger.robotBlocked":

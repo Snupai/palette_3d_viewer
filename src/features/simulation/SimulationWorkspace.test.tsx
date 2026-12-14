@@ -15,9 +15,12 @@ import type { PalletData } from "~/domain/palletTypes";
 import { createProject } from "~/domain/project/projectFactory";
 import type { Project } from "~/domain/project/projectSchema";
 import type { RobotCycleMaterialization } from "~/domain/robotics";
+import { applyCellKinematics } from "~/features/robotics/cellKinematicsModel";
 import {
   createInitialRobotWorkspaceSettings,
   materializeRobotWorkspace,
+  materializeRobotWorkspaceCycles,
+  robotWorkspaceKinematicsRequest,
 } from "~/features/robotics/robotWorkspaceModel";
 import { SimulationWorkspace } from "~/features/simulation/SimulationWorkspace";
 
@@ -71,6 +74,53 @@ function latestViewerProps(): RobViewerProps {
   return calls[calls.length - 1]![0] as RobViewerProps;
 }
 
+function kinematicProject(): Project {
+  return createProject(
+    {
+      id: "kinematic-project",
+      package: {
+        dimensionsMm: { length: 400, width: 300, height: 250 },
+        multiPickAllowed: false,
+        palletizingDirection: "x-negative-y-positive",
+      },
+      solutions: [
+        {
+          id: "solution-1",
+          name: "Solution",
+          origin: "calculated",
+          patterns: [
+            {
+              id: "pattern-1",
+              name: "Pattern",
+              grips: [],
+              placements: [
+                {
+                  id: "placement-1",
+                  sequence: 0,
+                  positionMm: { x: 0, y: 0 },
+                  rotation: 0,
+                  gripId: null,
+                  labelSide: null,
+                },
+              ],
+            },
+          ],
+          stack: {
+            interlayerThicknessMm: 3,
+            layers: [
+              { id: "layer-1", patternId: "pattern-1", interlayerBefore: 0 },
+            ],
+            trailingInterlayer: 0,
+          },
+          robotCycles: [],
+        },
+      ],
+      activeSolutionId: "solution-1",
+    },
+    { createId: (kind) => `${kind}-kinematic`, now: () => 3 },
+  );
+}
+
 describe("SimulationWorkspace robot cell integration", () => {
   it("mounts the bundled cell and forwards the independent Ewellix lift value for ordinary projects", async () => {
     const project = createProject(
@@ -119,50 +169,7 @@ describe("SimulationWorkspace robot cell integration", () => {
   });
 
   it("drives the articulated UR10e and the lift from the inverse kinematics", () => {
-    const project = createProject(
-      {
-        id: "kinematic-project",
-        package: {
-          dimensionsMm: { length: 400, width: 300, height: 250 },
-          multiPickAllowed: false,
-          palletizingDirection: "x-negative-y-positive",
-        },
-        solutions: [
-          {
-            id: "solution-1",
-            name: "Solution",
-            origin: "calculated",
-            patterns: [
-              {
-                id: "pattern-1",
-                name: "Pattern",
-                grips: [],
-                placements: [
-                  {
-                    id: "placement-1",
-                    sequence: 0,
-                    positionMm: { x: 0, y: 0 },
-                    rotation: 0,
-                    gripId: null,
-                    labelSide: null,
-                  },
-                ],
-              },
-            ],
-            stack: {
-              interlayerThicknessMm: 3,
-              layers: [
-                { id: "layer-1", patternId: "pattern-1", interlayerBefore: 0 },
-              ],
-              trailingInterlayer: 0,
-            },
-            robotCycles: [],
-          },
-        ],
-        activeSolutionId: "solution-1",
-      },
-      { createId: (kind) => `${kind}-kinematic`, now: () => 3 },
-    );
+    const project = kinematicProject();
 
     render(
       <SimulationWorkspace
@@ -199,6 +206,50 @@ describe("SimulationWorkspace robot cell integration", () => {
     ).toBeTruthy();
     expect(screen.getByText("erreichbar")).toBeTruthy();
     expect(screen.getByText("168,4°")).toBeTruthy();
+  });
+
+  it("leaves the arm unposed while the kinematics for these cycles are pending", () => {
+    const project = kinematicProject();
+    const cycles = materializeRobotWorkspaceCycles(
+      project,
+      createInitialRobotWorkspaceSettings(project),
+    );
+    const pending = applyCellKinematics(
+      cycles,
+      robotWorkspaceKinematicsRequest(project, cycles),
+      null,
+    );
+
+    const { rerender } = render(
+      <SimulationWorkspace
+        project={project}
+        materialization={pending}
+        previewData={previewData()}
+      />,
+    );
+    expect(latestViewerProps().robotJoints).toBeNull();
+    expect(latestViewerProps().liftCarriageMm).toBe(0);
+    expect(
+      screen.getByTestId("simulation-kinematics-pending").textContent,
+    ).toBe(
+      "UR10e-Kinematik wird geprüft; Arm und Hub folgen, sobald sie fertig ist.",
+    );
+
+    rerender(
+      <SimulationWorkspace
+        project={project}
+        materialization={materializeRobotWorkspace(
+          project,
+          createInitialRobotWorkspaceSettings(project),
+        )}
+        previewData={previewData()}
+      />,
+    );
+    expect(screen.queryByTestId("simulation-kinematics-pending")).toBeNull();
+    expect(latestViewerProps().robotJoints![0]).toBeCloseTo(
+      (168.359393 * Math.PI) / 180,
+      6,
+    );
   });
 
   it("does not infer the bundled cell or expose the lift control for ROB imports", () => {

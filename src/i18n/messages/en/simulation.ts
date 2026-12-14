@@ -26,6 +26,8 @@ export const simulationEn = {
   // Lift
   "simulation.lift.title": "Lift (Ewellix)",
   "simulation.lift.position": "Ewellix lift position",
+  "simulation.lift.pending":
+    "UR10e kinematics are being checked; arm and lift follow once done.",
   "simulation.lift.automatic":
     "During the simulation the lift follows the UR10e kinematics.",
   // Timing

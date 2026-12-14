@@ -270,4 +270,56 @@ describe("PlannerProjectWorkspace robotics integration", () => {
       expect(row?.textContent).not.toContain("PASS");
     });
   });
+
+  it("checks the UR10e kinematics in the background and keeps them while only the pickup evidence text changes", async () => {
+    let now = 10;
+    const repository = new ProjectRepository(new MemoryPlannerRecordStorage(), {
+      now: () => now++,
+      createId: (kind) => `${kind}-repository`,
+    });
+    await repository.saveProject(plannerProjectWithStack());
+
+    render(<PlannerProjectWorkspace repository={repository} />);
+    await openSavedPlan("M5-ROBOT-PROFILE");
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: "M5-ROBOT-PROFILE" },
+        { timeout: 5_000 },
+      ),
+    ).toBeTruthy();
+    openRobotics();
+    expect(await screen.findByTestId("robotics-workspace")).toBeTruthy();
+
+    const kinematicsItem = () =>
+      screen.getByText("UR10e-Kinematik", { selector: "strong" }).parentElement!
+        .parentElement!;
+    await waitFor(() => {
+      expect(kinematicsItem().textContent).toContain(
+        "5 von 5 Bahnstützpunkten",
+      );
+    });
+
+    // Evidence text does not move the robot: the finished check stays.
+    const source = screen.getByLabelText("Quelle des Aufnahmepunkts");
+    fireEvent.change(source, { target: { value: "Survey sheet 7" } });
+    fireEvent.blur(source);
+    expect(kinematicsItem().textContent).not.toContain("Wird geprüft");
+    expect(kinematicsItem().textContent).toContain("5 von 5 Bahnstützpunkten");
+
+    // A geometry-relevant setting is committed on blur and re-checked in the
+    // background; until then the item reports the check as pending.
+    const clearance = screen.getByLabelText("Fahrhöhe über dem Stapel (mm)");
+    fireEvent.change(clearance, { target: { value: "250" } });
+    expect(kinematicsItem().textContent).toContain("5 von 5 Bahnstützpunkten");
+    fireEvent.blur(clearance);
+    expect(kinematicsItem().textContent).toBe(
+      "Wird geprüftUR10e-KinematikUR10e-Kinematik wird im Hintergrund geprüft …",
+    );
+    await waitFor(() => {
+      expect(kinematicsItem().textContent).toContain(
+        "5 von 5 Bahnstützpunkten",
+      );
+    });
+  });
 });
