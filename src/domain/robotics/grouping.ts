@@ -1,3 +1,4 @@
+import { capPackagesPerGrip } from "~/domain/project/equipmentProfiles";
 import type { Rotation } from "~/domain/palletTypes";
 import type { PackageSpec } from "~/domain/project/projectSchema";
 import type {
@@ -259,7 +260,7 @@ export function groupPlacementsForSuction(
           ),
         );
   const maxPackagesPerPick = packageSpec.multiPickAllowed
-    ? Math.min(requestedMax, lengthLimitedMax)
+    ? capPackagesPerGrip(packageSpec, Math.min(requestedMax, lengthLimitedMax))
     : 1;
   return partitionPlacementsForSuction(layer.placements, {
     packageLengthMm: packageSpec.dimensionsMm.length,

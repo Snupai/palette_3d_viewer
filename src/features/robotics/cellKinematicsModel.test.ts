@@ -81,6 +81,25 @@ function materialize(project: Project) {
 }
 
 describe("bundled UR10e cell kinematics", () => {
+  it("leaves the kinematics unchecked when the caller skips them", () => {
+    const project = referenceProject({ weightKg: 5 });
+    const materialization = materializeRobotWorkspace(
+      project,
+      createInitialRobotWorkspaceSettings(project),
+      { kinematics: false },
+    );
+
+    expect(materialization.cycles).toHaveLength(36);
+    expect(materialization.cellKinematics).toBeNull();
+    expect(
+      materialization.diagnostics.filter(({ phase }) => phase === "kinematics"),
+    ).toEqual([]);
+    expect(
+      describeCellKinematics(materialization.cellKinematics, translateDe)
+        .status,
+    ).toBe("not-checked");
+  });
+
   it("solves every waypoint of the reference plan and reproduces it by FK", () => {
     const project = referenceProject({ weightKg: 5 });
     const materialization = materialize(project);

@@ -304,6 +304,19 @@ export function ProjectEditorWorkspace({
       placementIds: [...effectiveSelection],
     });
   };
+  // Half turn in place: same footprint, label on the opposite side, same
+  // place approach (deriving it from the label would reverse the slide).
+  const flipLabel = (placementIds: readonly string[]) => {
+    const base = patternBase();
+    if (!base || placementIds.length === 0) return;
+    execute({
+      type: "rotate-placements",
+      ...base,
+      placementIds: [...placementIds],
+      quarterTurns: 2,
+      keepPlaceApproach: true,
+    });
+  };
   const center = () => {
     const base = patternBase();
     if (!base || effectiveSelection.size === 0) return;
@@ -691,6 +704,7 @@ export function ProjectEditorWorkspace({
               onNudgeSelection={(deltaMm) => move(deltaMm)}
               onDeleteSelection={remove}
               onRotateSelection={rotate}
+              onFlipPlacements={flipLabel}
             />
           </div>
 

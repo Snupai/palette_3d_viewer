@@ -31,7 +31,9 @@ export function palletLayerToPatternPreview(
       centerMm: { x: box.rect.x, y: box.rect.y },
       sizeMm: { x: size.width, y: size.length },
       rotation: box.rotation,
-      labelSide: box.blueLine,
+      // Planner boxes know their printed label; legacy .rob boxes only the
+      // blue line, which stays the fallback.
+      labelSide: box.labelSide !== undefined ? box.labelSide : box.blueLine,
       groupLabel: showGroupLabel ? `G${box.blueNumber}` : null,
     };
   });

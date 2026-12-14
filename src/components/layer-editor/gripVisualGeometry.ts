@@ -53,6 +53,65 @@ export function blueLinePath(
   }
 }
 
+export type LabelTagRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/**
+ * The printed label as a sticker inside the package footprint, pressed against
+ * the labelled side (or corner). Coordinates are SVG (y down).
+ */
+export function labelTagRect(
+  labelSide: BlueLineKind,
+  bounds: SvgFootprintBounds,
+): LabelTagRect | null {
+  if (labelSide === null) return null;
+  const width = bounds.right - bounds.left;
+  const height = bounds.bottom - bounds.top;
+  const inset = (Math.min(width, height) * 6) / 100;
+  const depth = (Math.min(width, height) * 16) / 100;
+  const along = 0.5;
+  const corner = (Math.min(width, height) * 28) / 100;
+  switch (labelSide) {
+    case "top":
+    case "bottom":
+      return {
+        x: bounds.left + (width * (1 - along)) / 2,
+        y:
+          labelSide === "top"
+            ? bounds.top + inset
+            : bounds.bottom - inset - depth,
+        width: width * along,
+        height: depth,
+      };
+    case "left":
+    case "right":
+      return {
+        x:
+          labelSide === "left"
+            ? bounds.left + inset
+            : bounds.right - inset - depth,
+        y: bounds.top + (height * (1 - along)) / 2,
+        width: depth,
+        height: height * along,
+      };
+    default:
+      return {
+        x: labelSide.endsWith("left")
+          ? bounds.left + inset
+          : bounds.right - inset - corner,
+        y: labelSide.startsWith("top")
+          ? bounds.top + inset
+          : bounds.bottom - inset - corner,
+        width: corner,
+        height: corner,
+      };
+  }
+}
+
 export function gripDeltaArrow(
   center: { x: number; y: number },
   delta: { dx: number; dy: number },

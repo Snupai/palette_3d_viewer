@@ -255,11 +255,34 @@ export function resolveSuctionRemainderPolicy(
 export function resolveAutomaticSuctionGroupLimit(
   packageSpec: Pick<
     PackageSpec,
-    "dimensionsMm" | "inletOrientation" | "multiPickAllowed"
+    | "dimensionsMm"
+    | "inletOrientation"
+    | "multiPickAllowed"
+    | "maxPackagesPerGrip"
   >,
   selectedGripper: Gripper | null,
 ): number {
   if (!packageSpec.multiPickAllowed) return 1;
+  const limit = gripperSuctionGroupLimit(packageSpec, selectedGripper);
+  return packageSpec.maxPackagesPerGrip
+    ? Math.min(limit, packageSpec.maxPackagesPerGrip)
+    : limit;
+}
+
+/** The project's own cap on packages per grip, if it sets one. */
+export function capPackagesPerGrip(
+  packageSpec: Pick<PackageSpec, "maxPackagesPerGrip">,
+  count: number,
+): number {
+  return packageSpec.maxPackagesPerGrip
+    ? Math.max(1, Math.min(count, packageSpec.maxPackagesPerGrip))
+    : count;
+}
+
+function gripperSuctionGroupLimit(
+  packageSpec: Pick<PackageSpec, "dimensionsMm" | "inletOrientation">,
+  selectedGripper: Gripper | null,
+): number {
   if (
     !isDefaultProfileGripper(selectedGripper) ||
     packageSpec.inletOrientation !== "lengthwise"

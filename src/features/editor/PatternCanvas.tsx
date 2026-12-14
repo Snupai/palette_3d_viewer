@@ -12,6 +12,7 @@ import {
 import {
   blueLinePath,
   gripDeltaArrow,
+  labelTagRect,
 } from "~/components/layer-editor/gripVisualGeometry";
 import { placementRectangleBounds } from "~/domain/geometry";
 import { parseBlueLine } from "~/domain/palletGeometry";
@@ -53,6 +54,9 @@ type PointerState =
       collision: DragCollisionContext;
     };
 
+const DOUBLE_PRESS_MS = 400;
+const DOUBLE_PRESS_DISTANCE_PX = 8;
+
 type DragPointerState = Extract<PointerState, { kind: "drag" }>;
 
 /**
@@ -91,6 +95,8 @@ export type PatternCanvasProps = {
   onNudgeSelection: (deltaMm: { x: number; y: number }) => void;
   onDeleteSelection: () => void;
   onRotateSelection: () => void;
+  /** Double-click: turn the package (its whole grip) 180° to flip the label. */
+  onFlipPlacements?: (placementIds: readonly string[]) => void;
 };
 
 function toggleSelectionUnit(
@@ -120,11 +126,18 @@ export function PatternCanvas({
   onNudgeSelection,
   onDeleteSelection,
   onRotateSelection,
+  onFlipPlacements,
 }: PatternCanvasProps) {
   const t = useT();
   const svgRef = useRef<SVGSVGElement>(null);
   const deltaArrowMarkerId = `pattern-grip-delta-arrow-${useId().replaceAll(":", "")}`;
   const [pointer, setPointer] = useState<PointerState | null>(null);
+  const lastPress = useRef<{
+    placementId: string;
+    time: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const envelope = projectEditorEnvelope(project) ?? {
     minX: 0,
     minY: 0,
@@ -250,6 +263,28 @@ export function PatternCanvas({
       return;
     }
     const unit = selectionUnit(placementId);
+    // Second press on the same package within the double-click window flips
+    // it right away, instead of waiting for the browser's late dblclick.
+    const previous = lastPress.current;
+    lastPress.current = {
+      placementId,
+      time: event.timeStamp,
+      x: event.clientX,
+      y: event.clientY,
+    };
+    if (
+      onFlipPlacements &&
+      previous &&
+      unit.includes(previous.placementId) &&
+      event.timeStamp - previous.time <= DOUBLE_PRESS_MS &&
+      Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <=
+        DOUBLE_PRESS_DISTANCE_PX
+    ) {
+      lastPress.current = null;
+      setPointer(null);
+      onFlipPlacements(unit);
+      return;
+    }
     const unitSelected = unit.every((id) => selectedPlacementIds.has(id));
     const selection = unitSelected
       ? new Set(selectedPlacementIds)
@@ -549,6 +584,12 @@ export function PatternCanvas({
               rectWidth,
               rectHeight,
             );
+            const labelTag = labelTagRect(placement.labelSide, {
+              left: x,
+              right: x + rectWidth,
+              top: y,
+              bottom: y + rectHeight,
+            });
             return (
               <g key={placement.id} data-placement-id={placement.id}>
                 <rect
@@ -598,6 +639,22 @@ export function PatternCanvas({
                     {`Package ${placement.sequence + 1}; ${placement.positionMm.x}, ${placement.positionMm.y} mm; ${placement.rotation}°${group ? `; grip G${group.orderIndex + 1}` : "; ungrouped"}`}
                   </title>
                 </rect>
+                {labelTag ? (
+                  <rect
+                    data-testid={`label-tag-${placement.id}`}
+                    x={labelTag.x}
+                    y={labelTag.y}
+                    width={labelTag.width}
+                    height={labelTag.height}
+                    rx={2}
+                    fill="var(--measure)"
+                    fillOpacity={0.35}
+                    stroke="var(--measure)"
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ) : null}
                 {path ? (
                   <path
                     d={path}

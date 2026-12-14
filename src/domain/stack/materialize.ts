@@ -253,6 +253,7 @@ export function materializeStack(
           layer.transform,
           input.package.dimensionsMm,
           input.package.inletOrientation,
+          { dangerousGoodsSides: input.package.dangerousGoodsSides ?? null },
         );
       } catch (cause) {
         warnings.push(

@@ -214,6 +214,8 @@ export function validateAndNormalizeSolverInput(
   )
     ? rawUnrotatedPackageLabelSide
     : null;
+  const dangerousGoods = input.constraints?.dangerousGoods === true;
+  const dangerousGoodsSides = input.constraints?.dangerousGoodsSides;
   const requiredShape: RequiredCandidateShape =
     input.constraints?.requiredShape ?? "any";
   let rawRectangularBlockFootprintPolicy: unknown =
@@ -455,6 +457,8 @@ export function validateAndNormalizeSolverInput(
         suctionRemainderPolicy,
         allowMixedPackageOrientations,
         unrotatedPackageLabelSide,
+        dangerousGoods,
+        ...(dangerousGoodsSides ? { dangerousGoodsSides } : {}),
         requiredShape,
         rectangularBlockFootprintPolicy,
       },

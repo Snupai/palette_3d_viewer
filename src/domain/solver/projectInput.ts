@@ -63,6 +63,16 @@ export function createLayerSolverInputFromProject(
         project.package.labelSidesAtPickup.length === 1
           ? project.package.labelSidesAtPickup[0]!
           : null,
+      ...(project.package.dangerousGoods
+        ? {
+            dangerousGoods: true,
+            ...(project.package.dangerousGoodsSides
+              ? {
+                  dangerousGoodsSides: [...project.package.dangerousGoodsSides],
+                }
+              : {}),
+          }
+        : {}),
       ...constraintOverrides,
       allowedRotations,
     },

@@ -1,6 +1,9 @@
 "use client";
 
-import { resolveAutomaticSuctionGroupLimit } from "~/domain/project/equipmentProfiles";
+import {
+  capPackagesPerGrip,
+  resolveAutomaticSuctionGroupLimit,
+} from "~/domain/project/equipmentProfiles";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -144,6 +147,7 @@ function automaticGroupLimit(project: Project, draft?: SolverDraft): string {
             },
             inletOrientation: draft.inletOrientation,
             multiPickAllowed: draft.multiPickAllowed,
+            maxPackagesPerGrip: project.package.maxPackagesPerGrip,
           }
         : project.package,
       selected,
@@ -273,7 +277,10 @@ function prepareSolverInput(
             Math.floor(selectedGripper.maxPickupLengthMm / pickupPackageSpan),
           );
     const provisionalPackagesPerCycle = draft.multiPickAllowed
-      ? Math.min(requestedAutomaticGroupLimit, pickupLengthLimitedMaximum)
+      ? capPackagesPerGrip(
+          project.package,
+          Math.min(requestedAutomaticGroupLimit, pickupLengthLimitedMaximum),
+        )
       : 1;
     const baseInput = createLayerSolverInputFromProject(project);
     if (!project.pallet) {

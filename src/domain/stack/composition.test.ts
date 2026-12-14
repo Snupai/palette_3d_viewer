@@ -215,6 +215,68 @@ describe("stack composition transforms", () => {
     });
   });
 
+  it("keeps Gefahrgut back sides on the chosen sides of a mirrored layer", () => {
+    // 3 × 2 packages of 100 × 50; the bottom row's middle package shows its
+    // back (label top, turned 180°).
+    const box = (
+      x: number,
+      y: number,
+      labelSide: "top" | "bottom",
+      rotation: 0 | 180 = 0,
+    ) => ({
+      sourcePlacementId: `p-${x}-${y}`,
+      sequence: 0,
+      positionMm: { x, y },
+      rotation,
+      gripId: null,
+      labelSide,
+    });
+    const hazardous: StackPattern = {
+      ...pattern("hazardous"),
+      placements: [
+        box(50, 25, "bottom"),
+        box(150, 25, "top", 180),
+        box(250, 25, "bottom"),
+        box(50, 75, "top"),
+        box(150, 75, "top"),
+        box(250, 75, "top"),
+      ],
+      transformFrameMm: { minX: 0, minY: 0, maxX: 300, maxY: 100 },
+    };
+    const labels = (sides: readonly ("bottom" | "top")[] | null) =>
+      transformStackPattern(
+        hazardous,
+        "mirror-y",
+        { length: 100, width: 50 },
+        "lengthwise",
+        { dangerousGoodsSides: sides },
+      ).placements.map(({ positionMm, labelSide, rotation }) => [
+        positionMm.x,
+        positionMm.y,
+        labelSide,
+        rotation,
+      ]);
+
+    // Without Gefahrgut the mirror carries the back side to the top.
+    expect(labels(null)).toEqual([
+      [50, 75, "top", 0],
+      [150, 75, "bottom", 180],
+      [250, 75, "top", 0],
+      [50, 25, "bottom", 0],
+      [150, 25, "bottom", 0],
+      [250, 25, "bottom", 0],
+    ]);
+    // With only the bottom side chosen it stays at the bottom.
+    expect(labels(["bottom"])).toEqual([
+      [50, 75, "top", 0],
+      [150, 75, "top", 0],
+      [250, 75, "top", 0],
+      [50, 25, "bottom", 0],
+      [150, 25, "top", 180],
+      [250, 25, "bottom", 0],
+    ]);
+  });
+
   it("rejects a managed stack transform when no authorized yaw preserves the physical label", () => {
     const managedPattern: StackPattern = {
       ...pattern("managed"),

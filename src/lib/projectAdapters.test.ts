@@ -169,6 +169,36 @@ describe("project v2 adapters", () => {
       "top_left",
       "top_right",
     ]);
+    // The printed label travels separately from the approach (blue line).
+    expect(
+      projected.layers[0]?.boxes.map(({ labelSide }) => labelSide),
+    ).toEqual(["top_left", "top_right"]);
+  });
+
+  it("carries each package's label onto its box on every layer, grips included", () => {
+    const project = savedPalletToProject(savedPallet());
+    const labelled = updateProject(project, (current) => ({
+      ...current,
+      solutions: current.solutions.map((solution) => ({
+        ...solution,
+        patterns: solution.patterns.map((pattern) => ({
+          ...pattern,
+          placements: pattern.placements.map((placement) => ({
+            ...placement,
+            labelSide: "left" as const,
+          })),
+        })),
+      })),
+    }));
+
+    const projected = projectSolutionToPalletData(labelled);
+
+    expect(projected.layers).toHaveLength(3);
+    for (const layer of projected.layers) {
+      expect(new Set(layer.boxes.map(({ labelSide }) => labelSide))).toEqual(
+        new Set(["left"]),
+      );
+    }
   });
 
   it("keeps retained legacy text untouched while the imported project remains serializable", () => {

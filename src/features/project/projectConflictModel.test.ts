@@ -133,6 +133,8 @@ describe("compareConflictPlans", () => {
       "packageClearance",
       "inletOrientation",
       "multiPick",
+      "maxPerGrip",
+      "dangerousGoods",
       "labelSides",
       "pallet",
       "overhang",

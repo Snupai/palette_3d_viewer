@@ -30,6 +30,8 @@ export const conflictDe = {
   "conflict.row.packageWeight": "Paketgewicht",
   "conflict.row.packageClearance": "Abstand",
   "conflict.row.inletOrientation": "Einlaufrichtung",
+  "conflict.row.maxPerGrip": "Max. Pakete pro Griff",
+  "conflict.row.dangerousGoods": "Gefahrgut",
   "conflict.row.multiPick": "Mehrfachgriff",
   "conflict.row.labelSides": "Etikettenseiten",
   "conflict.row.pallet": "Palette",

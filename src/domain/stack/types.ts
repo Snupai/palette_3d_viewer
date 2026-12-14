@@ -201,6 +201,8 @@ export type StackPackageContext = {
   weightKg: number | null;
   weightProvenance: MetricProvenance;
   inletOrientation: "lengthwise" | "crosswise";
+  /** Gefahrgut sides; null/absent when the package is not dangerous goods. */
+  dangerousGoodsSides?: readonly Side[] | null;
 };
 
 export type StackPalletContext = {

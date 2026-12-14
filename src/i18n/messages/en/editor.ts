@@ -50,7 +50,7 @@ export const editorEn = {
   "editor.canvas.instructions1":
     "Click a package to select it. Ctrl or Cmd click selects several packages, Shift-dragging on empty space draws a selection frame.",
   "editor.canvas.instructionsEdit":
-    "Arrow keys move the selection, with Shift in coarse steps. R rotates, Delete removes.",
+    "Arrow keys move the selection, with Shift in coarse steps. R rotates, double-click turns a package 180° (flips its label), Delete removes.",
   "editor.canvas.instructionsSelect":
     "In the grip order, the geometry stays unchanged.",
   "editor.canvas.instructionsEscape": "Escape clears the selection.",
@@ -148,6 +148,10 @@ export const editorEn = {
   "editor.diag.unassigned": "Package {package} does not belong to any grip.",
   "editor.diag.emptyGroup": "Grip {grip} contains no package.",
   "editor.diag.groupGeometry": "Grip {grip}: {reason}",
+  "editor.diag.dangerousGoodsNoLabel":
+    "Dangerous goods: on side “{side}” no outer package shows its label. Only a few packages per side may show their back.",
+  "editor.diag.dangerousGoodsSide":
+    "Dangerous goods: on side “{side}” no outer package shows its back. Double-click one to turn it.",
   "editor.diag.labelMismatch":
     "Grip {grip} mixes different label sides; the .rob format cannot represent that.",
   "editor.diag.orderOmission":
@@ -156,6 +160,8 @@ export const editorEn = {
   "editor.diag.invalidOrder": "Order invalid: {message}",
   "editor.diag.invalidProject": "Project invalid: {message}",
   "editor.reason.empty": "A grip needs at least one package.",
+  "editor.reason.maxPerGrip":
+    "Too many packages for one grip (project maximum).",
   "editor.reason.multiPick":
     "This project does not allow multi-picks (one package per grip).",
   "editor.reason.rotation": "All packages of a grip must share one rotation.",

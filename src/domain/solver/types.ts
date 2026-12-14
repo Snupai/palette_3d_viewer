@@ -68,6 +68,10 @@ export type SolverInputConstraints = {
   allowMixedPackageOrientations?: boolean;
   /** Physical side carrying the label when package yaw is 0; null disables nearest-edge yaw preference. */
   unrotatedPackageLabelSide?: Side | null;
+  /** Gefahrgut: turn one outer grip per side so its back faces outward. */
+  dangerousGoods?: boolean;
+  /** Sides that need a back side; absent = all four. */
+  dangerousGoodsSides?: readonly Side[];
   requiredShape?: RequiredCandidateShape;
   rectangularBlockFootprintPolicy?: RectangularBlockFootprintPolicy;
 };
@@ -93,6 +97,9 @@ export type NormalizedSolverConstraints = {
   suctionRemainderPolicy: SuctionRemainderPolicy;
   allowMixedPackageOrientations: boolean;
   unrotatedPackageLabelSide: Side | null;
+  /** Gefahrgut; absent means off. */
+  dangerousGoods?: boolean;
+  dangerousGoodsSides?: readonly Side[];
   requiredShape: RequiredCandidateShape;
   rectangularBlockFootprintPolicy: RectangularBlockFootprintPolicy;
 };

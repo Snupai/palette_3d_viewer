@@ -13,7 +13,12 @@ import type { RobotCycleMaterialization } from "~/domain/robotics";
 import type { CandidateLabelSide } from "~/domain/solver/candidateIdentity";
 import { materializeProjectSolutionStack } from "~/domain/stack/project";
 import type { MaterializedStackResult } from "~/domain/stack/types";
-import type { Grip, PalletData, PlanarDimensions } from "~/domain/palletTypes";
+import type {
+  Box,
+  Grip,
+  PalletData,
+  PlanarDimensions,
+} from "~/domain/palletTypes";
 import type { SavedPallet } from "~/lib/palletTypes";
 import { parseRobText, serializeRobText } from "~/lib/robParser";
 
@@ -248,6 +253,35 @@ function previewGripsForLayer(
   });
 }
 
+/** Boxes and placements share package centres; grips may round them. */
+const LABEL_MATCH_TOLERANCE_MM = 2;
+
+/**
+ * Carries each package's printed label side onto its preview box, so every
+ * layer of the 3D view can show it (e.g. to check Gefahrgut back sides).
+ */
+function withPlacementLabels(
+  boxes: Box[],
+  placements: MaterializedStackResult["packageLayers"][number]["placements"],
+): Box[] {
+  if (!placements.some(({ labelSide }) => labelSide !== null)) return boxes;
+  return boxes.map((box) => {
+    let best: (typeof placements)[number] | null = null;
+    let bestDistance = LABEL_MATCH_TOLERANCE_MM;
+    for (const placement of placements) {
+      const distance = Math.hypot(
+        placement.positionMm.x - box.rect.x,
+        placement.positionMm.y - box.rect.y,
+      );
+      if (distance <= bestDistance) {
+        best = placement;
+        bestDistance = distance;
+      }
+    }
+    return best ? { ...box, labelSide: best.labelSide } : box;
+  });
+}
+
 export type PalletPreviewAdapterOptions = {
   projectId?: string | null;
   solutionId?: string | null;
@@ -304,12 +338,15 @@ export function materializedStackToPalletData(
     }
     return {
       unique_layer_id: uniqueLayerId,
-      boxes: gripsToBoxes(
-        grips,
-        packageWidth,
-        packageLength,
-        packageHeight,
-        inputDirection,
+      boxes: withPlacementLabels(
+        gripsToBoxes(
+          grips,
+          packageWidth,
+          packageLength,
+          packageHeight,
+          inputDirection,
+        ),
+        layer.placements,
       ),
       zwischenlage: layer.interlayerBeforeIds.length,
       interlayerThicknessesMm: layer.interlayerBeforeIds.flatMap((sheetId) => {

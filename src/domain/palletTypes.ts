@@ -21,6 +21,12 @@ export interface Box {
   placeY: number;
   /** Number of packages gripped together on this coordinate line. */
   numPackages: number;
+  /**
+   * Side of the pallet the product label faces (planner projects only).
+   * Unlike `blueLine`, which is the grip's place approach, this is the
+   * printed label; absent for legacy .rob data.
+   */
+  labelSide?: Side | Corner | null;
 }
 
 export interface Grip {

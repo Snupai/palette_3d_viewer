@@ -1,7 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   duplicateProjectModel,
   updateProject,
@@ -1715,12 +1722,21 @@ export function PlannerProjectWorkspace({
         : null,
     [robotSettings, workspaceProject],
   );
+  // While the pattern editor is open every edit changes the draft: derive the
+  // robot cycles in a deferred render so the edit paints first, and skip the
+  // UR10e kinematics (seconds on full stacks), which the editor does not show.
+  // Robotics, Simulation and Report get the full materialization.
+  const editorOpen = activeTool === "editor";
+  const deferredWorkspaceProject = useDeferredValue(workspaceProject);
+  const robotProject = editorOpen ? deferredWorkspaceProject : workspaceProject;
   const robotMaterialization = useMemo(
     () =>
-      workspaceProject && resolvedRobotSettings
-        ? materializeRobotWorkspace(workspaceProject, resolvedRobotSettings)
+      robotProject && resolvedRobotSettings
+        ? materializeRobotWorkspace(robotProject, resolvedRobotSettings, {
+            kinematics: !editorOpen,
+          })
         : null,
-    [resolvedRobotSettings, workspaceProject],
+    [editorOpen, resolvedRobotSettings, robotProject],
   );
   const robotPreviewData = useMemo(() => {
     const preview = robotMaterialization

@@ -54,7 +54,12 @@ import {
   stackPatternsFromProjectSolution,
   transformStackPattern,
 } from "~/domain/stack";
-import type { Grip, Rotation } from "~/domain/palletTypes";
+import type { Grip, Rotation, Side } from "~/domain/palletTypes";
+import {
+  dangerousGoodsMissingSides,
+  dangerousGoodsSidesOf,
+  dangerousGoodsUnlabelledSides,
+} from "~/domain/dangerousGoods";
 
 export type ProjectEditorMode = "pattern" | "order" | "flow";
 
@@ -73,10 +78,14 @@ export type ProjectEditorDiagnostic = {
     | "group-order-omission"
     | "group-number-duplicate"
     | "invalid-order"
-    | "invalid-project";
+    | "invalid-project"
+    | "dangerous-goods-side"
+    | "dangerous-goods-no-label";
   message: string;
   placementIds?: readonly string[];
   gripIds?: readonly string[];
+  /** Pallet side a side-specific finding refers to. */
+  side?: Side;
 };
 
 export type ProjectEditorGroup = {
@@ -125,6 +134,12 @@ export type ProjectEditorCommand =
       patternId: string;
       placementIds: readonly string[];
       quarterTurns?: number;
+      /**
+       * Keep each grip's place approach (dx/dy) instead of deriving it from the
+       * turned label. Used to flip a label by 180° without changing how the
+       * robot slides the package in.
+       */
+      keepPlaceApproach?: boolean;
     }
   | {
       type: "center-placements";
@@ -602,6 +617,13 @@ function groupGeometryError(
   if (placements.length === 1) return null;
   if (!project.package.multiPickAllowed && !allowObservedMultipick) {
     return "This project does not allow multiple packages in one grip group.";
+  }
+  if (
+    !allowObservedMultipick &&
+    project.package.maxPackagesPerGrip &&
+    placements.length > project.package.maxPackagesPerGrip
+  ) {
+    return "A grip group exceeds the project's maximum packages per grip.";
   }
   if (placements.some(({ rotation }) => rotation !== first.rotation)) {
     return "Grouped packages must use the same placement rotation.";
@@ -2131,6 +2153,40 @@ export function validateProjectPattern(
       });
     }
   }
+  const dangerousGoodsSides = dangerousGoodsSidesOf(project.package);
+  if (dangerousGoodsSides) {
+    // Grips turn as a whole; packages without a grip count on their own.
+    const units = [
+      ...assignments.values(),
+      ...pattern.placements
+        .filter(({ gripId }) => gripId === null || !assignments.has(gripId))
+        .map((placement) => [placement]),
+    ];
+    for (const side of dangerousGoodsMissingSides(
+      units,
+      project.package.dimensionsMm,
+      dangerousGoodsSides,
+    )) {
+      diagnostics.push({
+        severity: "warning",
+        code: "dangerous-goods-side",
+        message: `Dangerous goods: no outer package on the ${side} side shows its back.`,
+        side,
+      });
+    }
+    for (const side of dangerousGoodsUnlabelledSides(
+      units,
+      project.package.dimensionsMm,
+      dangerousGoodsSides,
+    )) {
+      diagnostics.push({
+        severity: "warning",
+        code: "dangerous-goods-no-label",
+        message: `Dangerous goods: no outer package on the ${side} side shows its label.`,
+        side,
+      });
+    }
+  }
   return diagnostics;
 }
 
@@ -2538,6 +2594,7 @@ export function applyProjectEditorCommand(
       const deriveLabelOffsetsForGripIds = new Set(
         selected.flatMap((placement) =>
           turns !== 0 &&
+          !command.keepPlaceApproach &&
           placement.labelSide !== null &&
           placement.gripId !== null
             ? [placement.gripId]

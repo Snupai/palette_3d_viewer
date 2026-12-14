@@ -46,6 +46,15 @@ export const projectFormEn = {
   "projectForm.countRequiredField": "Required for “Generate patterns”.",
   "projectForm.countTitle": "Packages per layer",
   "projectForm.crosswise": "Crosswise",
+  "projectForm.dangerousGoods": "Dangerous goods (Gefahrgut)",
+  "projectForm.dangerousGoodsHint":
+    "On every side of every layer one outer grip turns 180° so its back faces outward.",
+  "projectForm.dangerousGoodsSide.bottom": "Bottom",
+  "projectForm.dangerousGoodsSide.left": "Left",
+  "projectForm.dangerousGoodsSide.right": "Right",
+  "projectForm.dangerousGoodsSide.top": "Top",
+  "projectForm.dangerousGoodsSides":
+    "Back side on these pallet sides (pattern top view)",
   "projectForm.dialog.advanced": "Advanced settings",
   "projectForm.dialog.allowMultipick": "Allow multipick",
   "projectForm.dialog.cancel": "Cancel",
@@ -103,6 +112,7 @@ export const projectFormEn = {
   "projectForm.error.greaterThanZero": "Must be greater than 0.",
   "projectForm.error.grossBelowTare":
     "Must be at least as large as the tare weight.",
+  "projectForm.error.noSide": "Choose at least one side.",
   "projectForm.error.notNegative": "Must not be negative.",
   "projectForm.error.number": "Please enter a number.",
   "projectForm.error.storageHeight": "Must be at least as tall as the pallet.",
@@ -144,6 +154,9 @@ export const projectFormEn = {
   "projectForm.limitStorage":
     "Limit storage dimensions (length, width, height)",
   "projectForm.maxGross": "Max. gross weight",
+  "projectForm.maxPerGrip": "Max. packages per grip",
+  "projectForm.maxPerGripHint": "Empty: the gripper length decides.",
+  "projectForm.maxPerGripPlaceholder": "Gripper limit",
   "projectForm.next.handling": "Continue to infeed and label",
   "projectForm.next.limits": "Continue to limits",
   "projectForm.next.package": "Continue to package",
@@ -219,10 +232,13 @@ export const projectFormEn = {
   "projectForm.storageLength": "Storage length",
   "projectForm.storageWidth": "Storage width",
   "projectForm.summary.crosswise": "crosswise",
+  "projectForm.summary.dangerousGoods": ", dangerous goods",
+  "projectForm.summary.dangerousGoodsSides": ", dangerous goods {sides}",
   "projectForm.summary.handling": "Infeed {orientation}, label {label}, {grip}",
   "projectForm.summary.lengthwise": "lengthwise",
   "projectForm.summary.maxGross": "max. {value} kg gross",
   "projectForm.summary.multiGrip": "multi-pick",
+  "projectForm.summary.multiGripMax": "multi-pick, max. {count}",
   "projectForm.summary.noStorageHeight": "No storage height",
   "projectForm.summary.noWeightLimit": "no weight limit",
   "projectForm.summary.packageMissing":

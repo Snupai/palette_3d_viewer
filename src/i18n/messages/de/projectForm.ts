@@ -48,6 +48,15 @@ export const projectFormDe = {
   "projectForm.countRequiredField": "Für „Muster erzeugen“ erforderlich.",
   "projectForm.countTitle": "Pakete je Schicht",
   "projectForm.crosswise": "Quer",
+  "projectForm.dangerousGoods": "Gefahrgut",
+  "projectForm.dangerousGoodsHint":
+    "Auf jeder Seite jeder Lage dreht sich ein äußerer Griff um 180°, sodass seine Rückseite nach außen zeigt.",
+  "projectForm.dangerousGoodsSide.bottom": "Unten",
+  "projectForm.dangerousGoodsSide.left": "Links",
+  "projectForm.dangerousGoodsSide.right": "Rechts",
+  "projectForm.dangerousGoodsSide.top": "Oben",
+  "projectForm.dangerousGoodsSides":
+    "Rückseite auf diesen Palettenseiten (Draufsicht im Muster)",
   "projectForm.dialog.advanced": "Erweiterte Einstellungen",
   "projectForm.dialog.allowMultipick": "Multipick erlauben",
   "projectForm.dialog.cancel": "Abbrechen",
@@ -108,6 +117,7 @@ export const projectFormDe = {
   "projectForm.error.greaterThanZero": "Muss größer als 0 sein.",
   "projectForm.error.grossBelowTare":
     "Muss mindestens so groß wie das Leergewicht sein.",
+  "projectForm.error.noSide": "Mindestens eine Seite wählen.",
   "projectForm.error.notNegative": "Darf nicht negativ sein.",
   "projectForm.error.number": "Bitte eine Zahl eingeben.",
   "projectForm.error.storageHeight":
@@ -149,6 +159,9 @@ export const projectFormDe = {
   "projectForm.lengthwise": "Längs",
   "projectForm.limitStorage": "Lagermaße begrenzen (Länge, Breite, Höhe)",
   "projectForm.maxGross": "Max. Bruttogewicht",
+  "projectForm.maxPerGrip": "Max. Pakete pro Griff",
+  "projectForm.maxPerGripHint": "Leer: Die Greiferlänge entscheidet.",
+  "projectForm.maxPerGripPlaceholder": "Greiferlimit",
   "projectForm.next.handling": "Weiter zu Einlauf und Etikett",
   "projectForm.next.limits": "Weiter zu den Grenzen",
   "projectForm.next.package": "Weiter zum Paket",
@@ -224,11 +237,14 @@ export const projectFormDe = {
   "projectForm.storageLength": "Lagerlänge",
   "projectForm.storageWidth": "Lagerbreite",
   "projectForm.summary.crosswise": "quer",
+  "projectForm.summary.dangerousGoods": ", Gefahrgut",
+  "projectForm.summary.dangerousGoodsSides": ", Gefahrgut {sides}",
   "projectForm.summary.handling":
     "Einlauf {orientation}, Etikett {label}, {grip}",
   "projectForm.summary.lengthwise": "längs",
   "projectForm.summary.maxGross": "max. {value} kg brutto",
   "projectForm.summary.multiGrip": "Mehrfachgriff",
+  "projectForm.summary.multiGripMax": "Mehrfachgriff, max. {count}",
   "projectForm.summary.noStorageHeight": "Keine Lagerhöhe",
   "projectForm.summary.noWeightLimit": "kein Gewichtslimit",
   "projectForm.summary.packageMissing": "Länge, Breite und Höhe fehlen noch",

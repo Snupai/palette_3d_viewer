@@ -908,6 +908,85 @@ describe("Project editor pattern geometry", () => {
     ]);
   });
 
+  it("warns about pallet sides without a back-side package for dangerous goods", () => {
+    const imported = importedGripProject();
+    const hazardous = projectSchema.parse({
+      ...imported,
+      package: { ...imported.package, dangerousGoods: true },
+    });
+    const sides = (project: typeof hazardous) =>
+      validateProjectPattern(project, pattern(project))
+        .filter(({ code }) => code === "dangerous-goods-side")
+        .map(({ side, severity }) => ({ side, severity }));
+
+    expect(sides(imported)).toEqual([]);
+    // Every label faces up, so the bottom row already shows its backs.
+    expect(sides(hazardous)).toEqual([
+      { side: "right", severity: "warning" },
+      { side: "top", severity: "warning" },
+      { side: "left", severity: "warning" },
+    ]);
+    const flipped = applyProjectEditorCommand(hazardous, {
+      type: "rotate-placements",
+      mode: "pattern",
+      solutionId: "solution-1",
+      patternId: "pattern-1",
+      placementIds: ["p3", "p4"],
+      quarterTurns: 2,
+      keepPlaceApproach: true,
+    });
+    expect(sides(flipped).map(({ side }) => side)).toEqual(["right", "left"]);
+  });
+
+  it("flips a grip's labels by 180° without reversing its place approach", () => {
+    const imported = importedGripProject();
+    const flip = (keepPlaceApproach: boolean) =>
+      pattern(
+        applyProjectEditorCommand(imported, {
+          type: "rotate-placements",
+          mode: "pattern",
+          solutionId: "solution-1",
+          patternId: "pattern-1",
+          placementIds: ["p1", "p2"],
+          quarterTurns: 2,
+          keepPlaceApproach,
+        }),
+      );
+
+    const kept = flip(true);
+    expect(
+      kept.placements
+        .filter(({ gripId }) => gripId === "g1")
+        .map(({ id, positionMm, rotation, labelSide }) => ({
+          id,
+          positionMm,
+          rotation,
+          labelSide,
+        })),
+    ).toEqual([
+      {
+        id: "p1",
+        positionMm: { x: 150, y: 50 },
+        rotation: 180,
+        labelSide: "bottom",
+      },
+      {
+        id: "p2",
+        positionMm: { x: 50, y: 50 },
+        rotation: 180,
+        labelSide: "bottom",
+      },
+    ]);
+    expect(kept.grips.map(({ id, dx, dy }) => ({ id, dx, dy }))).toEqual([
+      { id: "g1", dx: 37, dy: 0 },
+      { id: "g2", dx: 0, dy: -14 },
+    ]);
+    expect(flip(false).grips.find(({ id }) => id === "g1")).toMatchObject({
+      dx: 0,
+      dy: 1,
+    });
+  });
+
   it("rotates world-facing labels and refreshes grip and cycle offsets", () => {
     const imported = importedGripProject();
     const solution = imported.solutions[0]!;

@@ -416,6 +416,64 @@ describe("PatternCanvas", () => {
     ]);
   });
 
+  it("shows label stickers and flips the whole grip on double-click", () => {
+    const project = projectFixture();
+    const onFlipPlacements = vi.fn<(ids: readonly string[]) => void>();
+    const props = {
+      project,
+      pattern: project.solutions[0]!.patterns[0]!,
+      groups,
+      selectedPlacementIds: new Set<string>(),
+      fineStepMm: 1,
+      coarseStepMm: 10,
+      onSelectionChange: vi.fn(),
+      onMoveSelection: vi.fn(),
+      onNudgeSelection: vi.fn(),
+      onDeleteSelection: vi.fn(),
+      onRotateSelection: vi.fn(),
+      onFlipPlacements,
+    };
+    const view = render(<PatternCanvas {...props} />);
+
+    const tag = screen.getByTestId("label-tag-p1");
+    expect({
+      x: tag.getAttribute("x"),
+      y: tag.getAttribute("y"),
+      width: tag.getAttribute("width"),
+      height: tag.getAttribute("height"),
+    }).toEqual({ x: "25", y: "264", width: "50", height: "8" });
+
+    const svg = screen.getByRole("application");
+    Object.defineProperty(svg, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 400, height: 300 }),
+    });
+    const [first, second] = screen.getAllByRole("button");
+    const press = (target: Element, pointerId: number, clientX: number) => {
+      firePointerEvent(target, "pointerdown", {
+        pointerId,
+        clientX,
+        clientY: 260,
+      });
+      firePointerEvent(target, "pointerup", {
+        pointerId,
+        clientX,
+        clientY: 260,
+      });
+    };
+    // Two quick presses anywhere on the grip flip it on the second press.
+    press(first!, 1, 50);
+    expect(onFlipPlacements).not.toHaveBeenCalled();
+    press(second!, 2, 53);
+    expect(onFlipPlacements).toHaveBeenCalledWith(["p1", "p2"]);
+    expect(props.onMoveSelection).not.toHaveBeenCalled();
+
+    view.rerender(<PatternCanvas {...props} interactionMode="select" />);
+    press(first!, 3, 50);
+    press(first!, 4, 50);
+    expect(onFlipPlacements).toHaveBeenCalledTimes(1);
+  });
+
   it("selects the complete grip from the keyboard", () => {
     const project = projectFixture();
     const pattern = project.solutions[0]!.patterns[0]!;

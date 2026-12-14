@@ -1224,6 +1224,53 @@ describe("solver input and candidate validation", () => {
     ).toBe(true);
   });
 
+  it("turns one outer package per labelled side for dangerous goods", () => {
+    const input: LayerSolverInput = {
+      package: {
+        shape: "cuboid",
+        dimensionsMm: { length: 100, width: 50 },
+        clearanceMm: 0,
+      },
+      physicalPalletBoundsMm: { minX: 0, minY: 0, maxX: 420, maxY: 220 },
+      envelopeMm: { minX: 0, minY: 0, maxX: 420, maxY: 220 },
+      generationBoundsMm: { minX: 0, minY: 0, maxX: 420, maxY: 220 },
+      constraints: {
+        allowedRotations: [0, 180],
+        minimumPackageCount: 16,
+        maximumPackageCount: 16,
+        maxCandidatesPerGenerator: 20,
+        unrotatedPackageLabelSide: "right",
+        requiredShape: "rectangular-block",
+        rectangularBlockFootprintPolicy: "compact-centered",
+      },
+    };
+    const solve = (dangerousGoods: boolean) =>
+      solveLayer(
+        { ...input, constraints: { ...input.constraints, dangerousGoods } },
+        { includeSymmetryVariants: false },
+      ).candidates[0]!;
+    const plain = solve(false);
+    const hazard = solve(true);
+
+    // Labels face only left and right here, so only those sides turn a box.
+    expect(
+      hazard.placements
+        .filter(
+          (placement, index) =>
+            placement.rotation !== plain.placements[index]!.rotation,
+        )
+        .map(({ positionMm, rotation, labelSide }) => ({
+          positionMm,
+          rotation,
+          labelSide,
+        })),
+    ).toEqual([
+      { positionMm: { x: 60, y: 85 }, rotation: 0, labelSide: "right" },
+      { positionMm: { x: 360, y: 85 }, rotation: 180, labelSide: "left" },
+    ]);
+    expect(hazard.validation.valid).toBe(true);
+  });
+
   it("rejects block dimensions outside the physical pallet envelope", () => {
     const result = validateAndNormalizeSolverInput({
       ...basicInput(),

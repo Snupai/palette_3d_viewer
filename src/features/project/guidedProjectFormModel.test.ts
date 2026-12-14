@@ -164,6 +164,81 @@ describe("guided project form model", () => {
     ).toBeNull();
   });
 
+  it("round-trips the grip limit and dangerous goods and reviews geometry", () => {
+    const plain = buildProjectFromForm(filled(), null, deps);
+    expect(plain.package).not.toHaveProperty("maxPackagesPerGrip");
+    expect(plain.package).not.toHaveProperty("dangerousGoods");
+
+    const values = {
+      ...projectToFormValues(plain),
+      maxPackagesPerGrip: "2",
+      dangerousGoods: true,
+    };
+    const hazardous = buildProjectFromForm(values, plain, deps);
+    expect(hazardous.package).toMatchObject({
+      maxPackagesPerGrip: 2,
+      dangerousGoods: true,
+    });
+    expect(projectToFormValues(hazardous)).toMatchObject({
+      maxPackagesPerGrip: "2",
+      dangerousGoods: true,
+    });
+    expect(geometryReviewChanges(plain, values)).toBe(true);
+    // Dangerous goods changes the generated patterns, the grip limit only
+    // their grouping.
+    expect(
+      solverInputChanges(plain, { ...values, maxPackagesPerGrip: "" }),
+    ).toBe(true);
+    expect(
+      solverInputChanges(plain, { ...values, dangerousGoods: false }),
+    ).toBe(false);
+    expect(sectionSummary("handling", values, translateDe, "de")).toBe(
+      "Einlauf längs, Etikett unten, Mehrfachgriff, max. 2, Gefahrgut",
+    );
+  });
+
+  it("stores the chosen dangerous-goods sides, all four implicitly", () => {
+    const plain = buildProjectFromForm(filled(), null, deps);
+    const values = { ...projectToFormValues(plain), dangerousGoods: true };
+    expect(values.dangerousGoodsSides).toEqual([
+      "top",
+      "right",
+      "bottom",
+      "left",
+    ]);
+    expect(
+      buildProjectFromForm(values, plain, deps).package,
+    ).not.toHaveProperty("dangerousGoodsSides");
+
+    const chosen = { ...values, dangerousGoodsSides: ["left", "top"] as const };
+    const project = buildProjectFromForm(
+      { ...chosen, dangerousGoodsSides: [...chosen.dangerousGoodsSides] },
+      plain,
+      deps,
+    );
+    expect(project.package.dangerousGoodsSides).toEqual(["top", "left"]);
+    expect(projectToFormValues(project).dangerousGoodsSides).toEqual([
+      "top",
+      "left",
+    ]);
+    expect(
+      sectionSummary(
+        "handling",
+        projectToFormValues(project),
+        translateDe,
+        "de",
+      ),
+    ).toBe("Einlauf längs, Etikett unten, Mehrfachgriff, Gefahrgut oben/links");
+    const errors = validateProjectFormValues(
+      { ...values, dangerousGoodsSides: [] },
+      plain,
+      translateDe,
+    );
+    expect(
+      fieldErrorMessage(errors["package.dangerousGoodsSides"]!, translateDe),
+    ).toBe("Mindestens eine Seite wählen.");
+  });
+
   it("keeps the footer hint and the persisted review flag on one signature", () => {
     const project = buildProjectFromForm(filled(), null, deps);
     const values = projectToFormValues(project);

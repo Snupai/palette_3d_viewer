@@ -1,3 +1,4 @@
+import { dangerousGoodsSidesOf } from "~/domain/dangerousGoods";
 import type { Project } from "~/domain/project/projectSchema";
 import type { LayerSolverInput, SolverCandidate } from "~/domain/solver";
 import {
@@ -353,6 +354,7 @@ export function projectWithPersistedStack(
         transform,
         project.package.dimensionsMm,
         project.package.inletOrientation,
+        { dangerousGoodsSides: dangerousGoodsSidesOf(project.package) },
       );
       const orderedGrips = [...transformed.grips].sort(
         (left, right) =>

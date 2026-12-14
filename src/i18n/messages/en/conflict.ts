@@ -31,6 +31,8 @@ export const conflictEn = {
   "conflict.row.packageWeight": "Package weight",
   "conflict.row.packageClearance": "Clearance",
   "conflict.row.inletOrientation": "Infeed direction",
+  "conflict.row.maxPerGrip": "Max. packages per grip",
+  "conflict.row.dangerousGoods": "Dangerous goods",
   "conflict.row.multiPick": "Multipick",
   "conflict.row.labelSides": "Label sides",
   "conflict.row.pallet": "Pallet",

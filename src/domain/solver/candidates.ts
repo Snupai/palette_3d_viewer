@@ -1,4 +1,8 @@
 import {
+  flipDangerousGoodsPlacement,
+  selectDangerousGoodsFlips,
+} from "~/domain/dangerousGoods";
+import {
   canonicalizePlacementOrder,
   canonicalPlacementGeometryKey,
   envelopePreservingSymmetries,
@@ -239,11 +243,33 @@ function groupCandidatePlacements(
     ...placement,
     id: `placement-${placement.sequence + 1}`,
   }));
-  const partitions = partitionPlacementsForSuction(groupable, {
+  const suctionPartitions = partitionPlacementsForSuction(groupable, {
     packageLengthMm: input.package.dimensionsMm.length,
     maxPackagesPerPick: input.constraints.provisionalPackagesPerCycle,
     remainderPolicy: input.constraints.suctionRemainderPolicy,
   });
+  // Gefahrgut turns whole grips, so it runs on the formed partitions.
+  const dangerousGoodsFlips =
+    input.constraints.dangerousGoods &&
+    input.constraints.unrotatedPackageLabelSide !== null
+      ? selectDangerousGoodsFlips(
+          suctionPartitions,
+          input.package.dimensionsMm,
+          input.constraints.allowedRotations,
+          input.constraints.dangerousGoodsSides,
+        )
+      : new Set<number>();
+  const partitions = suctionPartitions.map((members, index) =>
+    dangerousGoodsFlips.has(index)
+      ? members.map(flipDangerousGoodsPlacement)
+      : members,
+  );
+  const flippedBySequence = new Map(
+    partitions
+      .filter((_, index) => dangerousGoodsFlips.has(index))
+      .flat()
+      .map((placement) => [placement.sequence, placement] as const),
+  );
   const gripIdByPlacementSequence = new Map<number, string>();
   const rawGrips = partitions.map((members) => {
     const id = `generated-grip:${members
@@ -274,10 +300,20 @@ function groupCandidatePlacements(
       dy: 0,
     };
   });
-  const placementsWithGripIds = placements.map((placement) => ({
-    ...placement,
-    gripId: gripIdByPlacementSequence.get(placement.sequence)!,
-  }));
+  const placementsWithGripIds = placements.map((original) => {
+    const flipped = flippedBySequence.get(original.sequence);
+    const placement = flipped
+      ? {
+          ...original,
+          rotation: flipped.rotation,
+          labelSide: flipped.labelSide,
+        }
+      : original;
+    return {
+      ...placement,
+      gripId: gripIdByPlacementSequence.get(placement.sequence)!,
+    };
+  });
   const verticalDependencies = buildGripVerticalOverlapDependencies(
     rawGrips.map(({ id }) => id),
     placementsWithGripIds,

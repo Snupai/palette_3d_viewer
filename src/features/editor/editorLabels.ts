@@ -95,6 +95,14 @@ export function describeDiagnostic(
       return t("editor.diag.invalidOrder", { message: diagnostic.message });
     case "invalid-project":
       return t("editor.diag.invalidProject", { message: diagnostic.message });
+    case "dangerous-goods-no-label":
+      return t("editor.diag.dangerousGoodsNoLabel", {
+        side: t(`editor.labelSide.${diagnostic.side ?? "top"}`),
+      });
+    case "dangerous-goods-side":
+      return t("editor.diag.dangerousGoodsSide", {
+        side: t(`editor.labelSide.${diagnostic.side ?? "top"}`),
+      });
   }
 }
 
@@ -102,6 +110,8 @@ const geometryReasonKeys = {
   "A group must contain at least one package placement.": "editor.reason.empty",
   "This project does not allow multiple packages in one grip group.":
     "editor.reason.multiPick",
+  "A grip group exceeds the project's maximum packages per grip.":
+    "editor.reason.maxPerGrip",
   "Grouped packages must use the same placement rotation.":
     "editor.reason.rotation",
   "Grouped packages must be aligned on one cross axis.":

@@ -19,6 +19,11 @@ export type ProjectFormValues = {
   inletOrientation: "lengthwise" | "crosswise";
   labelSideAtPickup: "" | Side;
   multiPickAllowed: boolean;
+  /** Empty = only the gripper limits the grip. */
+  maxPackagesPerGrip: string;
+  dangerousGoods: boolean;
+  /** Pallet sides (top view) that need a back side; all four by default. */
+  dangerousGoodsSides: Side[];
   palletKind: "euro" | "industrial" | "custom";
   palletId: string;
   palletName: string;
@@ -37,6 +42,8 @@ export type ProjectFormValues = {
   tareKg: string;
   maxGrossKg: string;
 };
+
+const ALL_PALLET_SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
 
 export type ProjectFieldErrors = Record<string, string>;
 
@@ -64,6 +71,11 @@ export function projectToFormValues(
         : ""
       : "bottom",
     multiPickAllowed: project?.package.multiPickAllowed ?? true,
+    maxPackagesPerGrip: text(project?.package.maxPackagesPerGrip ?? null),
+    dangerousGoods: project?.package.dangerousGoods ?? false,
+    dangerousGoodsSides: [
+      ...(project?.package.dangerousGoodsSides ?? ALL_PALLET_SIDES),
+    ],
     palletKind: pallet.kind,
     palletId: pallet.id,
     palletName: pallet.name,
@@ -153,6 +165,25 @@ export function buildProjectFromForm(
         existingLabelSides.length > 1
         ? existingLabelSides
         : [],
+    // Only written when set, so plans without them keep their saved shape.
+    ...(values.maxPackagesPerGrip.trim() === ""
+      ? {}
+      : { maxPackagesPerGrip: Number(values.maxPackagesPerGrip) }),
+    ...(values.dangerousGoods
+      ? {
+          dangerousGoods: true,
+          // All four is the default and stays implicit.
+          ...(ALL_PALLET_SIDES.every((side) =>
+            values.dangerousGoodsSides.includes(side),
+          )
+            ? {}
+            : {
+                dangerousGoodsSides: ALL_PALLET_SIDES.filter((side) =>
+                  values.dangerousGoodsSides.includes(side),
+                ),
+              }),
+        }
+      : {}),
   };
   const pallet = {
     id: palletId,

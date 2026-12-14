@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { packageLabelVertices } from "~/components/rob-viewer/packageLabels";
 import {
   footprintSize,
   layerInterlayerHeightMm,
@@ -233,6 +234,13 @@ export function buildViewerScene(
     new THREE.MeshPhongMaterial({
       color: 0xf2d6a3,
       shininess: 0,
+      side: THREE.DoubleSide,
+    }),
+  );
+  // Printed product label: plain paper patch on the carton face it points to.
+  const packageLabelMaterial = resources.trackMaterial(
+    new THREE.MeshBasicMaterial({
+      color: 0xf6f3ea,
       side: THREE.DoubleSide,
     }),
   );
@@ -585,6 +593,22 @@ export function buildViewerScene(
     const tapeMesh = new THREE.Mesh(tapeGeometry, tapeMaterial);
     tapeMesh.name = `layer-${layerIndex + 1}-carton-tape`;
     solidMesh.add(tapeMesh);
+
+    // Labels on every layer (e.g. to check Gefahrgut back sides); children of
+    // the layer mesh, so they follow its visibility like the tape.
+    const labelVertices = layer.boxes.flatMap((box) =>
+      packageLabelVertices(box, zBottom),
+    );
+    if (labelVertices.length > 0) {
+      const labelGeometry = resources.trackGeometry(new THREE.BufferGeometry());
+      labelGeometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(labelVertices, 3),
+      );
+      const labelMesh = new THREE.Mesh(labelGeometry, packageLabelMaterial);
+      labelMesh.name = `layer-${layerIndex + 1}-package-labels`;
+      solidMesh.add(labelMesh);
+    }
 
     const edgeGeometry = resources.trackGeometry(new THREE.BufferGeometry());
     edgeGeometry.setAttribute(

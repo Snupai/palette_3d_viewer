@@ -1,3 +1,4 @@
+import { dangerousGoodsSidesOf } from "~/domain/dangerousGoods";
 import {
   createEffectivePalletEnvelope,
   symmetricSideAllowance,
@@ -97,6 +98,7 @@ export function createProjectStackDefinition(
     package: {
       shape: project.package.shape,
       dimensionsMm: { ...project.package.dimensionsMm },
+      dangerousGoodsSides: dangerousGoodsSidesOf(project.package),
       weightKg: project.package.weightKg,
       weightProvenance:
         project.package.weightKg === null

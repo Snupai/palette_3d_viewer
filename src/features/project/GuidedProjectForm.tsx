@@ -1159,6 +1159,72 @@ export function GuidedProjectForm({
                     />
                     {t("projectForm.allowMultiGrip")}
                   </label>
+                  <NumberField
+                    {...field("maxPackagesPerGrip")}
+                    label={t("projectForm.maxPerGrip")}
+                    min="1"
+                    step="1"
+                    inputMode="numeric"
+                    placeholder={t("projectForm.maxPerGripPlaceholder")}
+                    hint={t("projectForm.maxPerGripHint")}
+                    disabled={saving || !values.multiPickAllowed}
+                    value={values.maxPackagesPerGrip}
+                    onChange={(value) => set("maxPackagesPerGrip", value)}
+                  />
+                  <div className="fw-stack-gap-sm">
+                    <label className="fw-check">
+                      <input
+                        type="checkbox"
+                        checked={values.dangerousGoods}
+                        disabled={saving}
+                        aria-describedby={id("dangerousGoods-hint")}
+                        onChange={(event) =>
+                          set("dangerousGoods", event.target.checked)
+                        }
+                      />
+                      {t("projectForm.dangerousGoods")}
+                    </label>
+                    <span id={id("dangerousGoods-hint")} className="fw-hint">
+                      {t("projectForm.dangerousGoodsHint")}
+                    </span>
+                    {values.dangerousGoods ? (
+                      <fieldset
+                        className="fw-dg-sides"
+                        disabled={saving}
+                        id={id("package.dangerousGoodsSides")}
+                      >
+                        <legend>{t("projectForm.dangerousGoodsSides")}</legend>
+                        {(["top", "right", "bottom", "left"] as const).map(
+                          (side) => (
+                            <label key={side} className="fw-check">
+                              <input
+                                type="checkbox"
+                                checked={values.dangerousGoodsSides.includes(
+                                  side,
+                                )}
+                                onChange={(event) =>
+                                  set(
+                                    "dangerousGoodsSides",
+                                    event.target.checked
+                                      ? [...values.dangerousGoodsSides, side]
+                                      : values.dangerousGoodsSides.filter(
+                                          (chosen) => chosen !== side,
+                                        ),
+                                  )
+                                }
+                              />
+                              {t(`projectForm.dangerousGoodsSide.${side}`)}
+                            </label>
+                          ),
+                        )}
+                        {visibleError("package.dangerousGoodsSides") ? (
+                          <span className="fw-hint fw-hint-bad">
+                            {visibleError("package.dangerousGoodsSides")}
+                          </span>
+                        ) : null}
+                      </fieldset>
+                    ) : null}
+                  </div>
                   {visibleError("package.inletOrientation") ? (
                     <span className="fw-hint fw-hint-bad">
                       {visibleError("package.inletOrientation")}

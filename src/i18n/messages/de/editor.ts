@@ -49,7 +49,7 @@ export const editorDe = {
   "editor.canvas.instructions1":
     "Paket anklicken, um es auszuwählen. Strg- oder Cmd-Klick wählt mehrere Pakete, Shift-Ziehen auf freier Fläche zieht einen Auswahlrahmen.",
   "editor.canvas.instructionsEdit":
-    "Pfeiltasten verschieben die Auswahl, mit Shift im groben Schritt. R dreht, Entf löscht.",
+    "Pfeiltasten verschieben die Auswahl, mit Shift im groben Schritt. R dreht, Doppelklick dreht ein Paket um 180° (Etikett umkehren), Entf löscht.",
   "editor.canvas.instructionsSelect":
     "In der Greifreihenfolge bleibt die Geometrie unverändert.",
   "editor.canvas.instructionsEscape": "Escape hebt die Auswahl auf.",
@@ -147,6 +147,10 @@ export const editorDe = {
   "editor.diag.unassigned": "Paket {package} gehört zu keinem Griff.",
   "editor.diag.emptyGroup": "Griff {grip} enthält kein Paket.",
   "editor.diag.groupGeometry": "Griff {grip}: {reason}",
+  "editor.diag.dangerousGoodsNoLabel":
+    "Gefahrgut: Auf der Seite „{side}“ zeigt kein äußeres Paket sein Etikett. Nur wenige Pakete pro Seite dürfen ihre Rückseite zeigen.",
+  "editor.diag.dangerousGoodsSide":
+    "Gefahrgut: Auf der Seite „{side}“ zeigt kein äußeres Paket seine Rückseite. Ein Paket per Doppelklick drehen.",
   "editor.diag.labelMismatch":
     "Griff {grip} mischt verschiedene Etikettseiten; das .rob-Format kann das nicht abbilden.",
   "editor.diag.orderOmission":
@@ -156,6 +160,8 @@ export const editorDe = {
   "editor.diag.invalidOrder": "Reihenfolge ungültig: {message}",
   "editor.diag.invalidProject": "Projekt ungültig: {message}",
   "editor.reason.empty": "Ein Griff braucht mindestens ein Paket.",
+  "editor.reason.maxPerGrip":
+    "Zu viele Pakete für einen Griff (Projekt-Maximum).",
   "editor.reason.multiPick":
     "Dieses Projekt erlaubt keine Mehrfachgriffe (nur ein Paket pro Griff).",
   "editor.reason.rotation":

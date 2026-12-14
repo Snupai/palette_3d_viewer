@@ -1,3 +1,4 @@
+import { capPackagesPerGrip } from "~/domain/project/equipmentProfiles";
 import { resolveDefaultEquipmentProfile } from "~/domain/project/equipmentProfiles";
 import type { Project } from "~/domain/project/projectSchema";
 import {
@@ -88,7 +89,9 @@ export function createInitialRobotWorkspaceSettings(
     pickReferenceSource:
       "User-entered workspace value; external station survey not supplied.",
     transferClearanceMm: "200",
-    maxPackagesPerPick: project.package.multiPickAllowed ? "2" : "1",
+    maxPackagesPerPick: project.package.multiPickAllowed
+      ? String(capPackagesPerGrip(project.package, 2))
+      : "1",
     obstacles: [],
   };
 }
@@ -273,6 +276,15 @@ export function validateRobotWorkspaceSettings(
 export function materializeRobotWorkspace(
   project: Project,
   settings: RobotWorkspaceSettings,
+  options: {
+    /**
+     * Solve the UR10e cell kinematics (IK for every waypoint and the lift
+     * height per layer). By far the most expensive part; callers that only
+     * need cycles and their reach/collision/pose findings, such as the
+     * pattern editor on every edit, skip it and report it as not checked.
+     */
+    kinematics?: boolean;
+  } = {},
 ): RobotCycleMaterialization {
   const materialized = materializeRobotCycles(
     project,
@@ -280,11 +292,12 @@ export function materializeRobotWorkspace(
   );
   // UR10e findings are warnings: the cell calibration is CAD-derived, so they
   // inform the plan review without blocking the derived .rob export.
-  const kinematics = createBundledCellKinematics(
-    project,
-    materialized,
-    (pose) => robotPoseToViewerPose(pose, project, materialized),
-  );
+  const kinematics =
+    (options.kinematics ?? true)
+      ? createBundledCellKinematics(project, materialized, (pose) =>
+          robotPoseToViewerPose(pose, project, materialized),
+        )
+      : null;
   const materialization: RobotCycleMaterialization = {
     ...materialized,
     diagnostics: [

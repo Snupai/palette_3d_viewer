@@ -52,6 +52,8 @@ export const fieldPathByValue: Partial<
   packageWeightKg: "package.weightKg",
   packageClearanceMm: "package.clearanceMm",
   inletOrientation: "package.inletOrientation",
+  maxPackagesPerGrip: "package.maxPackagesPerGrip",
+  dangerousGoodsSides: "package.dangerousGoodsSides",
   palletName: "pallet.name",
   palletId: "pallet.id",
   palletLengthMm: "pallet.dimensionsMm.length",
@@ -106,6 +108,8 @@ const fieldErrorMessages = [
     "projectForm.error.notNegative",
   ],
   [/^Expected number/i, "projectForm.error.number"],
+  [/^Expected integer/i, "projectForm.error.wholeNumber"],
+  [/^Array must contain at least 1 element/i, "projectForm.error.noSide"],
   [/^Number must be finite$/i, "projectForm.error.finite"],
   [/^String must contain at least 1 character/i, "projectForm.error.empty"],
   [/^String must contain at most/i, "projectForm.error.tooLong"],
@@ -346,20 +350,35 @@ export function sectionSummary(
       }`;
     }
     case "handling":
-      return t("projectForm.summary.handling", {
-        orientation:
-          values.inletOrientation === "lengthwise"
-            ? t("projectForm.summary.lengthwise")
-            : t("projectForm.summary.crosswise"),
-        label: labelSideLabel(
-          values.labelSideAtPickup,
-          values.inletOrientation,
-          t,
-        ),
-        grip: values.multiPickAllowed
-          ? t("projectForm.summary.multiGrip")
-          : t("projectForm.summary.singleGrip"),
-      });
+      return (
+        t("projectForm.summary.handling", {
+          orientation:
+            values.inletOrientation === "lengthwise"
+              ? t("projectForm.summary.lengthwise")
+              : t("projectForm.summary.crosswise"),
+          label: labelSideLabel(
+            values.labelSideAtPickup,
+            values.inletOrientation,
+            t,
+          ),
+          grip: values.multiPickAllowed
+            ? values.maxPackagesPerGrip.trim()
+              ? t("projectForm.summary.multiGripMax", {
+                  count: values.maxPackagesPerGrip.trim(),
+                })
+              : t("projectForm.summary.multiGrip")
+            : t("projectForm.summary.singleGrip"),
+        }) +
+        (values.dangerousGoods
+          ? values.dangerousGoodsSides.length === 4
+            ? t("projectForm.summary.dangerousGoods")
+            : t("projectForm.summary.dangerousGoodsSides", {
+                sides: values.dangerousGoodsSides
+                  .map((side) => t(`projectForm.side.${side}`))
+                  .join("/"),
+              })
+          : "")
+      );
     case "meta": {
       const product = values.productNumber.trim();
       const line = values.projectNumber.trim();

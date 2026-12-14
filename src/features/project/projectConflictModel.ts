@@ -1,3 +1,4 @@
+import { dangerousGoodsSidesOf } from "~/domain/dangerousGoods";
 import type { DuplicateProjectInput } from "~/domain/project/projectFactory";
 import type { Project } from "~/domain/project/projectSchema";
 import type { Translate } from "~/i18n";
@@ -169,6 +170,8 @@ export type ConflictRowId =
   | "packageClearance"
   | "inletOrientation"
   | "multiPick"
+  | "maxPerGrip"
+  | "dangerousGoods"
   | "labelSides"
   | "pallet"
   | "overhang"
@@ -307,6 +310,26 @@ function rowSpecs(t: Translate): RowSpec[] {
       group: "package",
       label: t("conflict.row.multiPick"),
       value: (project) => yesNo(project.package.multiPickAllowed),
+    },
+    {
+      id: "maxPerGrip",
+      group: "package",
+      label: t("conflict.row.maxPerGrip"),
+      value: (project) =>
+        project.package.maxPackagesPerGrip
+          ? String(project.package.maxPackagesPerGrip)
+          : EMPTY,
+    },
+    {
+      id: "dangerousGoods",
+      group: "package",
+      label: t("conflict.row.dangerousGoods"),
+      value: (project) => {
+        const sides = dangerousGoodsSidesOf(project.package);
+        return sides
+          ? sides.map((side) => t(SIDE_KEYS[side])).join(", ")
+          : yesNo(false);
+      },
     },
     {
       id: "labelSides",

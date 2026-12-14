@@ -568,13 +568,11 @@ export function GuidedStackWorkspace({
                           preview={pair[0]}
                           showGrid={false}
                           showGroupLabels={false}
-                          showLabelSides={false}
                         />
                         <LayerPattern
                           preview={pair[1]}
                           showGrid={false}
                           showGroupLabels={false}
-                          showLabelSides={false}
                         />
                       </>
                     ) : null}

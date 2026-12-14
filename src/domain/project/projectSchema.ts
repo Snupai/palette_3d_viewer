@@ -67,6 +67,18 @@ export const packageSpecSchema = z
     inletOrientation: z.enum(["lengthwise", "crosswise"]),
     palletizingDirection: palletizingDirectionSchema.nullable(),
     labelSidesAtPickup: z.array(z.enum(["top", "right", "bottom", "left"])),
+    /** Upper bound for packages in one grip; null/absent = gripper limit only. */
+    maxPackagesPerGrip: z.number().int().positive().nullable().optional(),
+    /**
+     * Gefahrgut: on every side of every layer one outer grip shows the back
+     * of its packages (the face opposite the label) instead of the label.
+     */
+    dangerousGoods: z.boolean().optional(),
+    /** Pallet sides that need a back side; absent = all four. */
+    dangerousGoodsSides: z
+      .array(z.enum(["top", "right", "bottom", "left"]))
+      .min(1)
+      .optional(),
   })
   .strict()
   .superRefine((value, context) => {

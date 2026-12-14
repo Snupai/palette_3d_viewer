@@ -401,6 +401,28 @@
   gap: 12px;
   align-content: start;
 }
+.fw-dg-sides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+.fw-dg-sides > legend {
+  width: 100%;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.fw-dg-sides > .fw-hint {
+  width: 100%;
+}
+.fw-stack-gap-sm {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
 .fw-more > summary {
   display: flex;
   align-items: center;
@@ -841,7 +863,7 @@
 }
 .fw-tiles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .fw-tile {
@@ -872,9 +894,9 @@
 .fw-tile-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  gap: 10px;
   width: 100%;
-  height: 44px;
+  height: 130px;
 }
 .fw-tile-pair svg,
 .fw-seq-thumb svg {
@@ -955,10 +977,10 @@
 }
 .fw-seq-layer {
   display: grid;
-  grid-template-columns: 30px 64px minmax(0, 1fr) auto;
+  grid-template-columns: 30px 96px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
-  min-height: 50px;
+  min-height: 74px;
   padding: 5px 10px 5px 8px;
   background: var(--fw-field);
   border-radius: 2px;
@@ -971,8 +993,8 @@
 }
 .fw-seq-thumb {
   display: block;
-  width: 64px;
-  height: 40px;
+  width: 96px;
+  height: 64px;
 }
 .fw-seq-text {
   min-width: 0;
@@ -1216,7 +1238,7 @@
     flex-basis: 40%;
   }
   .fw-seq-layer {
-    grid-template-columns: 24px 52px minmax(0, 1fr);
+    grid-template-columns: 24px 72px minmax(0, 1fr);
     gap: 8px;
   }
   .fw-seq-z {
