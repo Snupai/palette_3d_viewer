@@ -12,17 +12,18 @@ import {
 } from "~/domain/geometry";
 import {
   candidateGeometryFingerprint,
-  candidateGeometryIdFromFingerprint,
   candidateIdentityFingerprint,
-  candidateIdFromFingerprint,
+  createCandidateGeometryId,
+  createCandidateId,
 } from "~/domain/solver/candidateIdentity";
 import {
   buildGripVerticalOverlapDependencies,
   deriveGripDeltasForPlacementOrder,
   mergeGripOrderDependencies,
+  createGripPocketGuard,
   orderGripsByDependencies,
 } from "~/domain/gripDependencies";
-import { partitionPlacementsForSuction } from "~/domain/robotics/grouping";
+import { optimizeSuctionGroups } from "~/domain/robotics/gripOptimizer";
 import { selectNearestEdgeLabelYaw } from "~/domain/solver/labelOrientation";
 import {
   calculateCandidateMetrics,
@@ -235,27 +236,36 @@ function canonicalCandidatePlacements(
   };
 }
 
-type GroupedCandidatePlacements = Pick<
-  SolverCandidate,
-  "placements" | "grips" | "orderDependencies"
-> & {
-  /** True when Gefahrgut flips changed any placement rotation. */
-  flipped: boolean;
-};
-
 function groupCandidatePlacements(
   input: NormalizedLayerSolverInput,
   placements: readonly UngroupedCandidatePlacement[],
-): GroupedCandidatePlacements {
+  allowShift: boolean,
+): Pick<SolverCandidate, "placements" | "grips" | "orderDependencies"> {
   const groupable = placements.map((placement) => ({
     ...placement,
     id: `placement-${placement.sequence + 1}`,
   }));
-  const suctionPartitions = partitionPlacementsForSuction(groupable, {
-    packageLengthMm: input.package.dimensionsMm.length,
+  // Same grip optimizer as the editor's "Order automatically": packages may
+  // slide along their line into small gaps so neighbours share a grip. It
+  // never creates overlaps, keeps outer packages on the layer edge and does
+  // not slide when a clearance is required.
+  const optimized = optimizeSuctionGroups(groupable, {
+    spanMm: input.package.dimensionsMm.length,
+    packageSizeMm: input.package.dimensionsMm,
     maxPackagesPerPick: input.constraints.provisionalPackagesPerCycle,
-    remainderPolicy: input.constraints.suctionRemainderPolicy,
+    maxShiftMm: allowShift ? input.package.dimensionsMm.length : 0,
+    clearanceMm: input.package.clearanceMm,
   });
+  const shifted = groupable.map((placement) => {
+    const positionMm = optimized.movedPositions.get(placement.id);
+    return positionMm ? { ...placement, positionMm } : placement;
+  });
+  const placementById = new Map(
+    shifted.map((placement) => [placement.id, placement]),
+  );
+  const suctionPartitions = optimized.groups.map((ids) =>
+    ids.map((id) => placementById.get(id)!),
+  );
   // Gefahrgut turns whole grips, so it runs on the formed partitions.
   const dangerousGoodsFlips =
     input.constraints.dangerousGoods &&
@@ -308,7 +318,7 @@ function groupCandidatePlacements(
       dy: 0,
     };
   });
-  const placementsWithGripIds = placements.map((original) => {
+  const placementsWithGripIds = shifted.map(({ id: _, ...original }) => {
     const flipped = flippedBySequence.get(original.sequence);
     const placement = flipped
       ? {
@@ -330,6 +340,13 @@ function groupCandidatePlacements(
   const ungrippedGrips = orderGripsByDependencies(
     rawGrips,
     verticalDependencies,
+    undefined,
+    undefined,
+    createGripPocketGuard(
+      rawGrips.map(({ id }) => id),
+      placementsWithGripIds,
+      input.package.dimensionsMm,
+    ),
   ).map((grip, sequence) => ({
     ...grip,
     groupNumber: sequence + 1,
@@ -366,13 +383,12 @@ function groupCandidatePlacements(
     placements: placementsWithGripIds,
     grips,
     orderDependencies,
-    flipped: flippedBySequence.size > 0,
   };
 }
 
 function createUnrankedCandidate(
   input: NormalizedLayerSolverInput,
-  grouped: GroupedCandidatePlacements,
+  grouped: Pick<SolverCandidate, "placements" | "grips" | "orderDependencies">,
   validation: SolverCandidate["validation"],
   geometryFingerprint: string,
 ): Omit<SolverCandidate, "rank"> {
@@ -380,22 +396,15 @@ function createUnrankedCandidate(
     placements: grouped.placements,
     grips: grouped.grips,
   };
-  const identityFingerprint = candidateIdentityFingerprint(identityInput);
-  // `geometryFingerprint` describes the placements before Gefahrgut flips,
-  // while the compact geometry id has always hashed the final placements.
-  // Without flips both are the same geometry, so the fingerprint is reused.
-  const groupedGeometryFingerprint = grouped.flipped
-    ? candidateGeometryFingerprint(identityInput)
-    : geometryFingerprint;
   const metrics = calculateCandidateMetrics(
     input,
     grouped.placements,
     grouped.grips.length,
   );
   return {
-    id: candidateIdFromFingerprint(identityFingerprint),
-    geometryId: candidateGeometryIdFromFingerprint(groupedGeometryFingerprint),
-    identityFingerprint,
+    id: createCandidateId(identityInput),
+    geometryId: createCandidateGeometryId(identityInput),
+    identityFingerprint: candidateIdentityFingerprint(identityInput),
     geometryFingerprint,
     placements: grouped.placements,
     grips: grouped.grips,
@@ -583,60 +592,64 @@ export function finalizeGeneratedCandidates(
     return preferred;
   });
   const aggregateBySymmetryClass = new Map<string, CandidateAggregate>();
-  // Per canonical placement geometry. In pallet-symmetry mode the class key
-  // needs no grips, so grip planning and identity hashing run only for the
-  // first draft of each class (its representative); later members contribute
-  // just their geometry fingerprint and provenance. Identity mode keys on the
-  // grouped identity and therefore still builds every distinct geometry.
-  const preparedByCanonicalKey = new Map<
+  const canonicalCandidates = new Map<
     string,
     {
-      geometryFingerprint: string;
+      candidate: Omit<SolverCandidate, "rank">;
       symmetryClassKey: string;
-      candidate?: Omit<SolverCandidate, "rank">;
     }
   >();
-  const buildCandidate = (
-    placements: readonly UngroupedCandidatePlacement[],
-    validation: SolverCandidate["validation"],
-    geometryFingerprint: string,
-  ) =>
-    createUnrankedCandidate(
-      input,
-      groupCandidatePlacements(input, placements),
-      validation,
-      geometryFingerprint,
-    );
   for (let index = 0; index < drafts.length; index += 1) {
     const { draft, placements, validation, canonicalKey } = drafts[index]!;
-    let prepared = preparedByCanonicalKey.get(canonicalKey);
+    const cachedCandidate = canonicalCandidates.get(canonicalKey);
+    let prepared = cachedCandidate;
     if (prepared === undefined) {
-      const geometryFingerprint = candidateGeometryFingerprint({
-        placements,
-      });
-      if (hooks.candidateEquivalence === "identity") {
-        const candidate = buildCandidate(
-          placements,
-          validation,
-          geometryFingerprint,
+      let grouped = groupCandidatePlacements(input, placements, true);
+      let candidateValidation = validation;
+      // Sliding must not break input rules (e.g. a required block shape):
+      // revalidate a slid layout and fall back to the generated spacing.
+      if (
+        grouped.placements.some(
+          ({ positionMm }, index) =>
+            positionMm.x !== placements[index]!.positionMm.x ||
+            positionMm.y !== placements[index]!.positionMm.y,
+        )
+      ) {
+        const slidValidation = validateCandidatePlacements(
+          input,
+          grouped.placements,
         );
-        prepared = {
-          geometryFingerprint,
-          symmetryClassKey: candidate.identityFingerprint,
-          candidate,
-        };
-      } else {
-        prepared = {
-          geometryFingerprint,
-          symmetryClassKey: candidateSymmetryClassKey(
-            placements,
-            input.generationBoundsMm,
-          ),
-        };
+        if (slidValidation.valid) candidateValidation = slidValidation;
+        else grouped = groupCandidatePlacements(input, placements, false);
       }
-      preparedByCanonicalKey.set(canonicalKey, prepared);
+      // Grip planning may slide packages: identify the final geometry, so
+      // drafts that slide into the same layout merge as duplicates.
+      const finalPlacements = grouped.placements.map((placement) => ({
+        ...placement,
+        gripId: null,
+      }));
+      const geometryFingerprint = candidateGeometryFingerprint({
+        placements: finalPlacements,
+      });
+      const candidate = createUnrankedCandidate(
+        input,
+        grouped,
+        candidateValidation,
+        geometryFingerprint,
+      );
+      prepared = {
+        candidate,
+        symmetryClassKey:
+          hooks.candidateEquivalence === "identity"
+            ? candidate.identityFingerprint
+            : candidateSymmetryClassKey(
+                finalPlacements,
+                input.generationBoundsMm,
+              ),
+      };
+      canonicalCandidates.set(canonicalKey, prepared);
     }
-    const { geometryFingerprint, symmetryClassKey } = prepared;
+    const { candidate, symmetryClassKey } = prepared;
     const draftProvenance = sortedUniqueProvenance(draft.provenance);
     const existing = aggregateBySymmetryClass.get(symmetryClassKey);
     if (existing) {
@@ -646,7 +659,7 @@ export function finalizeGeneratedCandidates(
       }
       exclusions.push({
         reason: "geometric-duplicate",
-        geometryFingerprint,
+        geometryFingerprint: candidate.geometryFingerprint,
         duplicateOfGeometryFingerprint:
           existing.representative.geometryFingerprint,
         provenance: draftProvenance,
@@ -657,15 +670,8 @@ export function finalizeGeneratedCandidates(
             : "Draft is a pallet mirror or rotation of an existing base layout and was merged into its provenance.",
       });
     } else {
-      // Gefahrgut flips are applied inside grip planning, so the
-      // representative is built with them exactly as before.
-      prepared.candidate ??= buildCandidate(
-        placements,
-        validation,
-        geometryFingerprint,
-      );
       aggregateBySymmetryClass.set(symmetryClassKey, {
-        representative: prepared.candidate,
+        representative: candidate,
         provenanceByKey: new Map(
           draftProvenance.map((provenance) => [
             stableValue(provenance),

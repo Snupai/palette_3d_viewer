@@ -13,12 +13,15 @@
  * Photos contain customer data and stay outside the repository; the report is
  * written next to them.
  */
-import { lstat, readFile, realpath, rename, writeFile } from "node:fs/promises";
-import { basename, isAbsolute, join } from "node:path";
+import { readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { countSheetErrors, type PalletSheet } from "~/domain/sheetExtraction";
-import { pathIsWithinRoot } from "~/lib/parity/discovery.node";
-import { extractPalletSheet } from "~/lib/sheetExtraction/ollamaSheetExtractor";
-import { resolveSheetExtractionEndpoint } from "~/lib/sheetExtraction/sheetExtractionConfig";
+import { readCorpusPhoto } from "~/lib/sheetExtraction/corpusPhoto.node";
+import { extractPalletSheetWithFallback } from "~/lib/sheetExtraction/ollamaSheetExtractor";
+import {
+  resolveSheetExtractionEndpoint,
+  resolveSheetExtractionFastEndpoint,
+} from "~/lib/sheetExtraction/sheetExtractionConfig";
 
 type Label = {
   carton: [number, number, number];
@@ -46,37 +49,11 @@ const FIELDS: readonly FieldName[] = [
   "productNumber",
 ];
 
-/** Same bound as the upload route; anything larger is not a sheet photo. */
-const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
-
 function photoMimeType(file: string): string {
   const extension = file.toLowerCase().split(".").pop();
   if (extension === "png") return "image/png";
   if (extension === "webp") return "image/webp";
   return "image/jpeg";
-}
-
-/**
- * Reads one labelled photo. `labels.json` keys are untrusted: only plain
- * regular files directly inside the canonical corpus root are accepted, so a
- * key or link cannot send other files to the model.
- */
-async function readCorpusPhoto(root: string, file: string): Promise<Buffer> {
-  if (file !== basename(file) || file === "." || file === "..") {
-    throw new Error("Label key must be a plain file name inside the corpus.");
-  }
-  const path = join(root, file);
-  const stat = await lstat(path);
-  if (!stat.isFile()) {
-    throw new Error("Label key must name a regular file, not a link.");
-  }
-  if (stat.size > MAX_PHOTO_BYTES) {
-    throw new Error("Photo is larger than 20 MB.");
-  }
-  if (!pathIsWithinRoot(root, await realpath(path))) {
-    throw new Error("Photo resolves outside the corpus.");
-  }
-  return readFile(path);
 }
 
 const close = (a: number | null | undefined, b: number) =>
@@ -115,13 +92,17 @@ async function main(): Promise<void> {
   if (!corpusDir || !isAbsolute(corpusDir)) {
     throw new Error("Set SHEET_CORPUS_DIR to an absolute folder path.");
   }
-  const endpoint = resolveSheetExtractionEndpoint({
+  const settings = {
     SHEET_EXTRACTION_API: process.env.SHEET_EXTRACTION_API,
     SHEET_EXTRACTION_URL: process.env.SHEET_EXTRACTION_URL,
     OLLAMA_URL: process.env.OLLAMA_URL,
     SHEET_EXTRACTION_MODEL: process.env.SHEET_EXTRACTION_MODEL,
     SHEET_EXTRACTION_API_KEY: process.env.SHEET_EXTRACTION_API_KEY,
-  });
+    SHEET_EXTRACTION_FAST_MODEL: process.env.SHEET_EXTRACTION_FAST_MODEL,
+    SHEET_EXTRACTION_FAST_URL: process.env.SHEET_EXTRACTION_FAST_URL,
+  };
+  const endpoint = resolveSheetExtractionEndpoint(settings);
+  const fastEndpoint = resolveSheetExtractionFastEndpoint(settings);
   // Without a configured name (`openai`), label the report with the model the
   // server reports, so runs against different loaded models do not collide.
   let reportedModel: string | undefined;
@@ -144,11 +125,12 @@ async function main(): Promise<void> {
   for (const file of files) {
     try {
       const image = (await readCorpusPhoto(root, file)).toString("base64");
-      const result = await extractPalletSheet(image, {
-        ...endpoint,
-        imageMimeType: photoMimeType(file),
+      const imageMimeType = photoMimeType(file);
+      const result = await extractPalletSheetWithFallback(image, {
+        fast: fastEndpoint ? { ...fastEndpoint, imageMimeType } : null,
+        main: { ...endpoint, imageMimeType },
       });
-      reportedModel ??= result.model;
+      if (!fastEndpoint || result.fallback) reportedModel ??= result.model;
       const fields = score(result.sheet, labels[file]!);
       const correct = FIELDS.every((f) => fields[f]);
       const errors = countSheetErrors(result.issues);
@@ -160,6 +142,9 @@ async function main(): Promise<void> {
       console.log(
         `${file.padEnd(7)} ${correct ? "OK  " : "FAIL"} ${(result.durationMs / 1000).toFixed(1).padStart(5)}s` +
           ` attempts=${result.attempts} errors=${errors}` +
+          (result.fallback
+            ? ` fallback-from=${result.fallback.fastModel}`
+            : "") +
           (failed.length ? ` wrong=${failed.join(",")}` : ""),
       );
       rows.push({
@@ -179,7 +164,11 @@ async function main(): Promise<void> {
     }
   }
 
-  const model = endpoint.model ?? reportedModel ?? `${endpoint.api}-unknown`;
+  const mainModel =
+    endpoint.model ?? reportedModel ?? `${endpoint.api}-unknown`;
+  const model = fastEndpoint?.model
+    ? `${fastEndpoint.model}+${mainModel}`
+    : mainModel;
   const n = files.length;
   console.log(`\nModel ${model}: ${allCorrect}/${n} sheets fully correct`);
   console.log(

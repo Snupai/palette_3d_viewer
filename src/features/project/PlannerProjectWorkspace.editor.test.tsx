@@ -331,8 +331,9 @@ describe("PlannerProjectWorkspace editor integration", () => {
             (await server.getProject(project.id)).project?.productNumber,
           ).toBe("AFTER-SYNC"),
         );
+        // The sync write is bound to the account this tab saw signed in.
         expect(save.mock.calls.map(([, options]) => options)).toEqual([
-          { expectedVersion: null },
+          { expectedVersion: null, expectedActorId: "u-alice" },
           { expectedVersion: 1 },
         ]);
         expect(await browserStorage.list(PROJECTS_STORE_NAME)).toEqual([]);
@@ -948,6 +949,34 @@ describe("PlannerProjectWorkspace editor integration", () => {
       1,
       "MINE",
     ]);
+  });
+
+  it("starts a fresh plan at /new when a reload lands on a plan that was never saved", async () => {
+    stubLocalStorage();
+    const repository = new ProjectRepository(new MemoryPlannerRecordStorage());
+    window.history.replaceState(null, "", "/plan/never-saved/patterns");
+
+    render(
+      <PlannerProjectWorkspace
+        repository={repository}
+        storageMode="server"
+        fetchImpl={signedInFetch}
+      />,
+    );
+
+    await waitFor(() => expect(window.location.pathname).toBe("/new"));
+    const steps = screen.getByRole("list", { name: "Planungsschritte" });
+    expect(
+      within(steps)
+        .getByText("Paket & Palette")
+        .closest("li")
+        ?.getAttribute("aria-current"),
+    ).toBe("step");
+    expect(
+      screen.queryByText(
+        "Projekt „never-saved“ konnte nicht erneut geöffnet werden.",
+      ),
+    ).toBeNull();
   });
 
   it("asks before signing out with unsaved drafts and then removes this user's backups", async () => {
@@ -1838,5 +1867,64 @@ describe("PlannerProjectWorkspace editor integration", () => {
       width: 50,
       height: 40,
     });
+  });
+
+  it("asks which version to keep when a .rob with an existing plan's number is opened again", async () => {
+    const { repository } = await repositoryWithProject();
+    render(<PlannerProjectWorkspace repository={repository} />);
+    await openSavedPlan();
+    await screen.findByRole(
+      "heading",
+      { name: "M5-EDITOR" },
+      { timeout: 5_000 },
+    );
+
+    const importRob = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pläne" }));
+      await screen.findByRole("region", { name: "Planbibliothek" });
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type="file"][accept=".rob,text/plain"]',
+      )!;
+      const file = new File([referenceRob], "reference.rob", {
+        type: "text/plain",
+      });
+      Object.defineProperty(file, "text", {
+        value: () => Promise.resolve(referenceRob),
+      });
+      fireEvent.change(input, { target: { files: [file] } });
+    };
+    const importedIds = async () =>
+      (await repository.listProjects()).projects
+        .filter((entry) => entry.source.kind === "rob-import")
+        .map(({ id }) => id);
+
+    await importRob();
+    await screen.findByRole(
+      "heading",
+      { name: "reference" },
+      { timeout: 5_000 },
+    );
+    const [first] = await importedIds();
+    expect(first).toBeDefined();
+
+    // Keep the new version: the earlier plan is replaced, not duplicated.
+    await importRob();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Neue Version behalten" }),
+    );
+    await waitFor(async () => {
+      const ids = await importedIds();
+      expect(ids).toHaveLength(1);
+      expect(ids[0]).not.toBe(first);
+    });
+    const afterReplace = await importedIds();
+
+    // Keep the existing plan: nothing new is stored.
+    await importRob();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Vorhandenen Plan behalten" }),
+    );
+    await screen.findByText("Vorhandener Plan reference wurde behalten.");
+    expect(await importedIds()).toEqual(afterReplace);
   });
 });

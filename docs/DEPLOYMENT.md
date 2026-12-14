@@ -69,6 +69,12 @@ just logs app
 just down
 ```
 
+To deploy the latest version of the checked-out branch (usually `main`), run
+`just update`: it fetches, fast-forwards the branch (it stops instead of
+merging when local commits diverge), then rebuilds and restarts the stack.
+Migrations run automatically on start; take `just backup` first if you want a
+fresh dump before upgrading.
+
 Run `just` to list all commands, including `db-up`, `backup`,
 `restore <dump-file> --yes`, and `admin-reset-password <username>`.
 Before restoring, stop the app and backup services as described below.
@@ -79,7 +85,7 @@ Alternatively, run Compose directly:
 
 ```sh
 podman compose up -d --build
-podman compose ps -a
+podman compose ps   # podman-compose 1.x: no -a; it already lists stopped containers
 podman compose logs migrate
 podman compose run --rm migrate node admin.mjs init
 ```
@@ -129,7 +135,11 @@ After changes to the code or the build settings:
 docker compose up -d --build
 ```
 
-For Podman, replace `docker` with `podman` in each case.
+For Podman, use `just update` (pull + rebuild) or
+`podman compose up -d --build --force-recreate`: podman-compose 1.x only
+recreates containers when `compose.yaml` changes, so without
+`--force-recreate` the old containers keep running the previous image.
+For other commands, replace `docker` with `podman`.
 `PALETTE_DISABLE_AI_FEATURES` is also a build setting. After changes to
 runtime settings such as `SHEET_EXTRACTION_URL`, `docker compose up -d` is enough.
 A plain `restart` picks up neither new code nor changed environment variables.
@@ -207,9 +217,15 @@ Rejected requests do not extend the window. A successful login clears only the
 username's failures, preserving the address's protection against password sprays.
 
 Next.js Request does not expose the socket peer. By default the app ignores all
-forwarding headers and uses one shared address bucket, alongside individual
-username buckets. This also applies to missing or invalid trusted headers and
-means users can temporarily share an address throttle.
+forwarding headers and applies only the per-username limit; there is no
+address limit for unidentified clients, because one shared bucket would let a
+single caller lock every account out. This also applies to missing or invalid
+trusted headers. Without proxy trust, password sprays across many usernames are
+therefore bounded only per username; enable proxy trust to add the per-IP limit.
+
+Login and admin API JSON bodies are capped at 16 KiB (declared
+`Content-Length` and streamed bytes); larger requests get `413
+payload_too_large` before parsing.
 
 Set runtime `PALETTE_LOGIN_TRUST_PROXY=true` (also passed through Compose) only
 when direct client access to the app is blocked and your trusted HTTPS proxy
