@@ -22,10 +22,12 @@ import {
   translationTransform,
   ur10eForwardKinematics,
   ur10eInverseKinematics,
+  ur10eInverseKinematicsOnBranch,
   ur10eSingularityMargins,
   unwrapJointsNear,
   type Transform4,
   type Ur10eBranch,
+  type Ur10eIkSolution,
   type Ur10eJoints,
   type Ur10eSingularityMargins,
 } from "~/domain/robotics/ur10eKinematics";
@@ -156,7 +158,47 @@ export function ur10eHomeJoints(
 export function ur10ePreferredBranch(
   installation: Ur10eCellInstallation,
 ): Ur10eBranch {
+  return { ...installationReference(installation).branch };
+}
+
+type InstallationReference = {
+  homeJointsDeg: readonly number[];
+  home: Ur10eJoints;
+  branch: Ur10eBranch;
+};
+
+/**
+ * Home joints and preferred branch are constant per installation but cost
+ * about half of a pose solve, so they are computed once per installation
+ * object (and again if its home posture is changed in place).
+ */
+const installationReferences = new WeakMap<
+  Ur10eCellInstallation,
+  InstallationReference
+>();
+
+function installationReference(
+  installation: Ur10eCellInstallation,
+): InstallationReference {
+  const cached = installationReferences.get(installation);
+  if (
+    cached?.homeJointsDeg.every(
+      (value, index) => value === installation.homeJointsDeg[index],
+    )
+  ) {
+    return cached;
+  }
   const home = ur10eHomeJoints(installation);
+  const reference = {
+    homeJointsDeg: [...installation.homeJointsDeg],
+    home,
+    branch: computePreferredBranch(home),
+  };
+  installationReferences.set(installation, reference);
+  return reference;
+}
+
+function computePreferredBranch(home: Ur10eJoints): Ur10eBranch {
   // The home posture itself is one of the IK solutions of its own flange pose.
   const solution = ur10eInverseKinematics(ur10eForwardKinematics(home))
     .map((candidate) => ({
@@ -300,19 +342,28 @@ export function solveUr10eCellPoseAtLift(
   const { min, max } = installation.liftTravelMm;
   const lift = clamp(liftMm, min, max);
   const target = ur10eFlangeTarget(pose, installation, lift);
-  const solutions = ur10eInverseKinematics(target);
-  if (solutions.length === 0) {
-    return {
-      status: "unreachable",
-      liftMm: lift,
-      wristDistanceMm: wristDistanceMm(target),
-    };
+  const { home, branch } = installationReference(installation);
+  // The preferred branch wins the selection whenever it has an in-limit
+  // solution, so the full eight-solution search is only needed without one.
+  const preferred = ur10eInverseKinematicsOnBranch(target, branch);
+  const preferredJoints = preferred
+    ? unwrapJointsNear(preferred.joints, home)
+    : null;
+  let selected: Ur10eIkSolution | null =
+    preferred && preferredJoints
+      ? { joints: preferredJoints, branch: preferred.branch }
+      : null;
+  if (!selected) {
+    const solutions = ur10eInverseKinematics(target);
+    if (solutions.length === 0) {
+      return {
+        status: "unreachable",
+        liftMm: lift,
+        wristDistanceMm: wristDistanceMm(target),
+      };
+    }
+    selected = selectUr10eSolution(solutions, home, branch);
   }
-  const selected = selectUr10eSolution(
-    solutions,
-    ur10eHomeJoints(installation),
-    ur10ePreferredBranch(installation),
-  );
   if (!selected) return { status: "joint-limit", liftMm: lift };
   const margins = ur10eSingularityMargins(selected.joints);
   return {
@@ -328,6 +379,48 @@ export function solveUr10eCellPoseAtLift(
 export type Ur10eLayerLift = { layerId: string; liftMm: number };
 
 /**
+ * Memoizing pose solver for one installation and one run. Solutions are cached
+ * by the exact pose and clamped lift, so the lift plan and the checks of the
+ * same cycles never solve a (pose, lift) pair twice. Create one per run: the
+ * cache is not shared between projects.
+ */
+export type Ur10eCellSolver = {
+  readonly installation: Ur10eCellInstallation;
+  solveAtLift(pose: Ur10eCellPose, liftMm: number): Ur10eCellSolution;
+  /** Distinct (pose, lift) pairs actually solved so far. */
+  readonly solveCount: number;
+};
+
+/** Exact number key; keeps −0 apart from 0 since it can flip `atan2` signs. */
+function exactKey(value: number): string {
+  return Object.is(value, -0) ? "-0" : String(value);
+}
+
+export function createUr10eCellSolver(
+  installation: Ur10eCellInstallation = BUNDLED_UR10E_CELL,
+): Ur10eCellSolver {
+  const { min, max } = installation.liftTravelMm;
+  const cache = new Map<string, Ur10eCellSolution>();
+  return {
+    installation,
+    get solveCount() {
+      return cache.size;
+    },
+    solveAtLift(pose, liftMm) {
+      const lift = clamp(liftMm, min, max);
+      const { x, y, z } = pose.positionMm;
+      const key = `${exactKey(x)}|${exactKey(y)}|${exactKey(z)}|${exactKey(pose.yawDeg)}|${exactKey(lift)}`;
+      let solution = cache.get(key);
+      if (!solution) {
+        solution = solveUr10eCellPoseAtLift(pose, lift, installation);
+        cache.set(key, solution);
+      }
+      return solution;
+    },
+  };
+}
+
+/**
  * Lift height per physical layer in stacking order. The lift starts at the
  * bottom of its travel and only moves up: each layer takes the lowest height
  * (from the previous layer's height, in `liftSearchStepMm` steps) at which
@@ -338,48 +431,94 @@ export type Ur10eLayerLift = { layerId: string; liftMm: number };
 export function planUr10eLayerLifts(
   cycles: readonly RobotCycle[],
   installation: Ur10eCellInstallation = BUNDLED_UR10E_CELL,
+  solver: Ur10eCellSolver = createUr10eCellSolver(installation),
 ): Ur10eLayerLift[] {
-  const layers: { layerId: string; poses: Ur10eCellPose[] }[] = [];
+  if (solver.installation !== installation) {
+    throw new Error("UR10e solver belongs to another installation.");
+  }
+  return planLayerLifts(
+    cycles,
+    cycles.map((_, index) => cycleWaypoints(cycles, index)),
+    solver,
+  );
+}
+
+function planLayerLifts(
+  cycles: readonly RobotCycle[],
+  routes: readonly (readonly RobotMotionWaypoint[])[],
+  solver: Ur10eCellSolver,
+): Ur10eLayerLift[] {
+  const { installation } = solver;
+  // Distinct poses per layer with their multiplicity; the fallback ranking
+  // counts every waypoint, duplicates included.
+  const layers: {
+    layerId: string;
+    poses: Map<string, { pose: Ur10eCellPose; count: number }>;
+  }[] = [];
+  const layerIndex = new Map<string, number>();
   cycles.forEach((cycle, index) => {
-    let layer = layers.find(({ layerId }) => layerId === cycle.physicalLayerId);
-    if (!layer) {
-      layer = { layerId: cycle.physicalLayerId, poses: [] };
-      layers.push(layer);
+    let position = layerIndex.get(cycle.physicalLayerId);
+    if (position === undefined) {
+      position = layers.length;
+      layerIndex.set(cycle.physicalLayerId, position);
+      layers.push({ layerId: cycle.physicalLayerId, poses: new Map() });
     }
-    for (const waypoint of cycleWaypoints(cycles, index)) {
-      layer.poses.push({
-        positionMm: { ...waypoint.pose.positionMm },
-        yawDeg: waypoint.pose.yawDeg,
+    const { poses } = layers[position]!;
+    for (const waypoint of routes[index]!) {
+      const { x, y, z } = waypoint.pose.positionMm;
+      const key = `${exactKey(x)}|${exactKey(y)}|${exactKey(z)}|${exactKey(waypoint.pose.yawDeg)}`;
+      const entry = poses.get(key);
+      if (entry) {
+        entry.count += 1;
+        continue;
+      }
+      poses.set(key, {
+        pose: { positionMm: { x, y, z }, yawDeg: waypoint.pose.yawDeg },
+        count: 1,
       });
     }
   });
   const { min, max } = installation.liftTravelMm;
   const step = installation.liftSearchStepMm;
+  const isClear = (solution: Ur10eCellSolution) =>
+    solution.status === "solved" && solution.singularities.length === 0;
   let floor = min;
   return layers.map(({ layerId, poses }) => {
     const lifts: number[] = [];
     for (let lift = floor; lift < max; lift += step) lifts.push(lift);
     lifts.push(max);
-    let allSolved: number | null = null;
-    let best = { liftMm: floor, solved: -1 };
-    let chosen: number | null = null;
-    for (const liftMm of lifts) {
-      let solved = 0;
-      let clear = true;
-      for (const pose of poses) {
-        const solution = solveUr10eCellPoseAtLift(pose, liftMm, installation);
-        if (solution.status !== "solved") continue;
-        solved += 1;
-        if (solution.singularities.length > 0) clear = false;
+    const entries = [...poses.values()];
+    const lowestWhere = (accept: (solution: Ur10eCellSolution) => boolean) => {
+      // Stop at the first rejected pose and check that pose first at the next
+      // height, where it most likely fails again.
+      const order = entries.map((_, index) => index);
+      for (const liftMm of lifts) {
+        const failing = order.findIndex(
+          (index) => !accept(solver.solveAtLift(entries[index]!.pose, liftMm)),
+        );
+        if (failing === -1) return liftMm;
+        if (failing > 0) order.unshift(...order.splice(failing, 1));
       }
-      if (solved === poses.length && clear) {
-        chosen = liftMm;
-        break;
+      return null;
+    };
+    // Lowest height clearing every pose, else the lowest solving every pose.
+    let liftMm =
+      lowestWhere(isClear) ??
+      lowestWhere((solution) => solution.status === "solved");
+    if (liftMm === null) {
+      // Else the lowest height solving the most waypoints, duplicates counted.
+      let best = { liftMm: floor, solved: -1 };
+      for (const lift of lifts) {
+        let solved = 0;
+        for (const { pose, count } of entries) {
+          if (solver.solveAtLift(pose, lift).status === "solved") {
+            solved += count;
+          }
+        }
+        if (solved > best.solved) best = { liftMm: lift, solved };
       }
-      if (solved === poses.length) allSolved ??= liftMm;
-      if (solved > best.solved) best = { liftMm, solved };
+      liftMm = best.liftMm;
     }
-    const liftMm = chosen ?? allSolved ?? best.liftMm;
     floor = liftMm;
     return { layerId, liftMm };
   });
@@ -503,10 +642,18 @@ export function validateUr10eCellKinematics(
   options: {
     installation?: Ur10eCellInstallation;
     packageWeightKg: number | null;
+    /** Solver for this run (shared with the lift plan); a fresh one by default. */
+    solver?: Ur10eCellSolver;
   },
 ): Ur10eCellKinematicsResult {
-  const installation = options.installation ?? BUNDLED_UR10E_CELL;
-  const layerLifts = planUr10eLayerLifts(cycles, installation);
+  const installation =
+    options.installation ?? options.solver?.installation ?? BUNDLED_UR10E_CELL;
+  const solver = options.solver ?? createUr10eCellSolver(installation);
+  if (solver.installation !== installation) {
+    throw new Error("UR10e solver belongs to another installation.");
+  }
+  const routes = cycles.map((_, index) => cycleWaypoints(cycles, index));
+  const layerLifts = planLayerLifts(cycles, routes, solver);
   const diagnostics: RobotDiagnostic[] = [];
   const waypoints: Ur10eWaypointResult[] = [];
   let configurationChangeCount = 0;
@@ -516,7 +663,7 @@ export function validateUr10eCellKinematics(
   for (let index = 0; index < cycles.length; index += 1) {
     const cycle = cycles[index]!;
     const liftMm = ur10eCycleLiftMm(layerLifts, cycle, installation);
-    const route = cycleWaypoints(cycles, index);
+    const route = routes[index]!;
     // Straight moves between waypoints: report the first unsolved interior
     // sample per move, since the animation interpolates the TCP linearly.
     for (let step = 1; step < route.length; step += 1) {
@@ -526,7 +673,7 @@ export function validateUr10eCellKinematics(
       for (const fraction of UR10E_PATH_SAMPLE_FRACTIONS) {
         pathSampleCount += 1;
         const sample = interpolateRobotPose(from.pose, to.pose, fraction);
-        const solution = solveUr10eCellPoseAtLift(sample, liftMm, installation);
+        const solution = solver.solveAtLift(sample, liftMm);
         if (solution.status === "solved") continue;
         unsolvedPathSampleCount += 1;
         if (reported) continue;
@@ -557,7 +704,7 @@ export function validateUr10eCellKinematics(
         positionMm: { ...waypoint.pose.positionMm },
         yawDeg: waypoint.pose.yawDeg,
       };
-      const solution = solveUr10eCellPoseAtLift(pose, liftMm, installation);
+      const solution = solver.solveAtLift(pose, liftMm);
       const result = { cycleId: cycle.id, name: waypoint.name, pose, solution };
       waypoints.push(result);
       const context = {

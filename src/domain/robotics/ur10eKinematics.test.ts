@@ -7,6 +7,7 @@ import {
   unwrapJointsNear,
   ur10eForwardKinematics,
   ur10eInverseKinematics,
+  ur10eInverseKinematicsOnBranch,
   ur10eLinkTransforms,
   ur10eSingularityMargins,
   wrapAngleRad,
@@ -98,6 +99,33 @@ describe("UR10e inverse kinematics", () => {
         ur10eForwardKinematics(CHECK_FK_Q),
       );
       expect(deviation.positionMm).toBeLessThan(1e-6);
+    }
+  });
+
+  it("solves a single branch bit-identically to the full search", () => {
+    const targets = [
+      ur10eForwardKinematics(CHECK_FK_Q),
+      downwardToolTransform({ x: -700, y: 300, z: 200 }, 0.4),
+      // Out of reach: no branch has a solution.
+      downwardToolTransform({ x: 1_500, y: 0, z: 0 }, 0),
+    ];
+    for (const target of targets) {
+      const all = ur10eInverseKinematics(target);
+      for (const shoulder of [0, 1] as const) {
+        for (const wrist of [0, 1] as const) {
+          for (const elbow of [0, 1] as const) {
+            const branch = { shoulder, wrist, elbow };
+            expect(ur10eInverseKinematicsOnBranch(target, branch)).toEqual(
+              all.find(
+                (solution) =>
+                  solution.branch.shoulder === shoulder &&
+                  solution.branch.wrist === wrist &&
+                  solution.branch.elbow === elbow,
+              ) ?? null,
+            );
+          }
+        }
+      }
     }
   });
 
