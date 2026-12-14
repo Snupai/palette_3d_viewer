@@ -6,9 +6,13 @@ import {
   type NormalizedSheetSpecification,
 } from "~/domain/stack/interlayers";
 import { calculateStackMetrics } from "~/domain/stack/metrics";
-import { transformStackPattern } from "~/domain/stack/patternTransforms";
+import {
+  transformStackPattern,
+  type TransformedStackPattern,
+} from "~/domain/stack/patternTransforms";
 import type {
   MaterializedPackageLayer,
+  StackLayerTransform,
   MaterializedPhysicalItem,
   MaterializedRobotCycle,
   MaterializedSheet,
@@ -112,6 +116,39 @@ export function materializeStack(
     }
     patternsByRef.set(pattern.ref, pattern);
   }
+
+  // Package size, inlet and Gefahrgut sides are fixed for one call, so a
+  // successful transform depends only on (pattern object, transform). A tower
+  // of identical layers then re-plans its grips once instead of per layer.
+  // Results are read-only here: every layer below copies what it keeps.
+  const transformCache = new Map<
+    StackPattern,
+    Map<StackLayerTransform, TransformedStackPattern>
+  >();
+  const transformOptions = {
+    dangerousGoodsSides: input.package.dangerousGoodsSides ?? null,
+  };
+  const cachedTransform = (
+    pattern: StackPattern,
+    transform: StackLayerTransform,
+  ): TransformedStackPattern => {
+    let byTransform = transformCache.get(pattern);
+    const cached = byTransform?.get(transform);
+    if (cached) return cached;
+    const transformed = transformStackPattern(
+      pattern,
+      transform,
+      input.package.dimensionsMm,
+      input.package.inletOrientation,
+      transformOptions,
+    );
+    if (!byTransform) {
+      byTransform = new Map();
+      transformCache.set(pattern, byTransform);
+    }
+    byTransform.set(transform, transformed);
+    return transformed;
+  };
 
   const physicalSequence: MaterializedPhysicalItem[] = [];
   const packageLayers: MaterializedPackageLayer[] = [];
@@ -248,13 +285,7 @@ export function materializeStack(
     } else {
       let transformed;
       try {
-        transformed = transformStackPattern(
-          pattern,
-          layer.transform,
-          input.package.dimensionsMm,
-          input.package.inletOrientation,
-          { dangerousGoodsSides: input.package.dangerousGoodsSides ?? null },
-        );
+        transformed = cachedTransform(pattern, layer.transform);
       } catch (cause) {
         warnings.push(
           invalidInputWarning(
@@ -266,7 +297,9 @@ export function materializeStack(
         );
         transformed = copyPatternIdentity(pattern);
       }
-      transformFrameMm = transformed.frameMm;
+      transformFrameMm = transformed.frameMm
+        ? { ...transformed.frameMm }
+        : null;
       transformFrameProvenance = transformed.frameProvenance;
       if (transformed.usedFallbackFrame) {
         warnings.push({
@@ -304,6 +337,7 @@ export function materializeStack(
         placementIdBySource.set(placement.sourcePlacementId, id);
         return {
           ...placement,
+          positionMm: { ...placement.positionMm },
           id,
           physicalLayerId: layer.id,
           gripId:

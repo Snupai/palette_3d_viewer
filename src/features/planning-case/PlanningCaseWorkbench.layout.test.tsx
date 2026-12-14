@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProject } from "~/domain/project/projectFactory";
 import type { Project } from "~/domain/project/projectSchema";
@@ -103,6 +104,32 @@ describe("guided planning navigation", () => {
     );
     expect(p.onStageChange).toHaveBeenCalledWith("generate");
     expect(screen.queryByRole("button", { name: "Simulation" })).toBeNull();
+  });
+  it("mounts the stack composer on first use and keeps its draft mounted afterwards", () => {
+    let mounts = 0;
+    function Composer() {
+      const [id] = useState(() => (mounts += 1));
+      return <output data-testid="composer">draft {id}</output>;
+    }
+    const project = createProject(
+      { id: "composer" },
+      { now: () => 1, createId: (k) => `${k}-composer` },
+    );
+    const p = { ...props(project), stackContent: <Composer /> };
+    const { rerender } = render(
+      <PlanningCaseWorkbench {...p} activeStage="generate" />,
+    );
+    // Pattern selection alone neither mounts nor re-renders the composer.
+    expect(screen.queryByTestId("composer")).toBeNull();
+    expect(mounts).toBe(0);
+
+    rerender(<PlanningCaseWorkbench {...p} activeStage="stack" />);
+    expect(screen.getByTestId("composer").closest("[hidden]")).toBeNull();
+    rerender(<PlanningCaseWorkbench {...p} activeStage="generate" />);
+    expect(screen.getByTestId("composer").closest("[hidden]")).not.toBeNull();
+    rerender(<PlanningCaseWorkbench {...p} activeStage="stack" />);
+    expect(screen.getByTestId("composer").textContent).toBe("draft 1");
+    expect(mounts).toBe(1);
   });
   it("does not offer generation for an imported plan", () => {
     const p = props(

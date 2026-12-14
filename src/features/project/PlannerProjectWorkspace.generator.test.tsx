@@ -388,6 +388,11 @@ async function createAndGenerate(
   await waitFor(() => expect(primaryRuns()).toHaveLength(1));
   await screen.findByRole("region", { name: "Muster auswählen" });
 }
+/** The composer mounts on first use and loads lazily: wait for it. */
+async function openStackComposer() {
+  fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+  await screen.findByTestId("stack-candidate-ids");
+}
 async function openFirst(repository: ProjectRepository) {
   render(<PlannerProjectWorkspace repository={repository} />);
   fireEvent.click(
@@ -489,7 +494,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
   it("checks geometry loss before saving and closes metadata inputs without discarding the stack", async () => {
     const repository = emptyRepository();
     await createAndGenerate(repository);
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     fireEvent.click(screen.getByRole("button", { name: "Dirty stack draft" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit stack inputs" }));
     const save = vi.spyOn(repository, "saveProjectVersioned");
@@ -530,7 +535,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
   it("does not overwrite inputs opened while a stack save is pending", async () => {
     const repository = emptyRepository();
     await createAndGenerate(repository);
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     const persist = repository.saveProjectVersioned.bind(repository);
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
@@ -577,7 +582,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
       storageMode: "server",
       fetchImpl: signedInFetch,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     expect(screen.getByTestId("stack-save-lock").textContent).toBe("");
     // The plan now counts as someone else's: saving stores alice's copy.
     vi.spyOn(repository, "projectCreatedBy").mockReturnValue("u-bob");
@@ -624,7 +629,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
       storageMode: "server",
       fetchImpl: signedInFetch,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     fireEvent.click(screen.getByRole("button", { name: "Dirty stack draft" }));
     vi.spyOn(repository, "saveProjectVersioned").mockRejectedValueOnce(
       new ServerStorageError("network", "put", "projects", null),
@@ -750,7 +755,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
       storageMode: "server",
       fetchImpl: aliceFetch,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     // A saved stack makes the pattern editor available.
     fireEvent.click(screen.getByRole("button", { name: "Save stack draft" }));
     await waitFor(async () =>
@@ -766,7 +771,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Muster 1 mit 4 Paketen wählen" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     fireEvent.click(screen.getByRole("button", { name: "Dirty stack draft" }));
     // Saving over the stored stack asks to replace it.
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -933,7 +938,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
         name: /Muster \d+ mit 4 Paketen wählen/,
       }),
     ).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     expect(screen.getByTestId("stack-candidate-ids").textContent).toBe(
       "candidate-exact-4|candidate-duplicate|candidate-distinct",
     );
@@ -1094,7 +1099,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Alle Muster anzeigen" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     expect(
       screen.getByTestId("stack-candidate-ids").textContent?.split("|"),
     ).toHaveLength(20);
@@ -1129,7 +1134,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
         name: "Muster 1 mit 4 Paketen wählen",
       }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     expect(screen.getByTestId("stack-candidate-ids").textContent).toBe(
       "candidate-exact-4",
     );
@@ -1137,7 +1142,7 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
   it("saves a stack with exact totals and opens its real viewer and download", async () => {
     const repository = emptyRepository();
     await createAndGenerate(repository);
-    fireEvent.click(screen.getByRole("button", { name: "Stapel aufbauen" }));
+    await openStackComposer();
     fireEvent.click(screen.getByRole("button", { name: "Save stack draft" }));
     expect(
       await screen.findByRole("heading", { name: "Plan im Überblick" }),

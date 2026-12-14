@@ -1,7 +1,7 @@
 "use client";
 import { projectNeedsGeometryReview } from "~/features/planning-case/planningCaseModel";
 import dynamic from "next/dynamic";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "~/i18n";
 import type { LayerPatternPreview } from "~/domain/layerPatternPreview";
 import type { Project } from "~/domain/project/projectSchema";
@@ -124,6 +124,19 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
     Boolean(p.stackContent) &&
     (!stackSaved || selected !== null) &&
     !savedView;
+  // The composer mounts on first use and then stays mounted (hidden) so its
+  // draft survives a trip back to pattern selection. Before that, candidate
+  // switches and background solver appends cost it nothing.
+  const [composerUsed, setComposerUsed] = useState(false);
+  if (composerVisible && !composerUsed) setComposerUsed(true);
+  // Warm the lazily loaded composer chunk once a pattern is chosen, so the
+  // first "Stapel aufbauen" does not wait for the download.
+  const composerLikely = stage === "generate" && selected !== null;
+  useEffect(() => {
+    if (composerLikely && !composerUsed) {
+      void import("~/features/stack/StackWorkspace");
+    }
+  }, [composerLikely, composerUsed]);
   const savedPalletData = p.savedPalletData ?? p.currentPalletData;
   const preview = (
     <aside className="fable-stage">
@@ -285,7 +298,9 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
           </div>
         </div>
       ) : null}
-      {p.stackContent && <div hidden={!composerVisible}>{p.stackContent}</div>}
+      {p.stackContent && (composerUsed || composerVisible) && (
+        <div hidden={!composerVisible}>{p.stackContent}</div>
+      )}
       {stage === "generate" || composerVisible ? null : (imported ||
           stage === "stack") &&
         savedPalletData ? (
