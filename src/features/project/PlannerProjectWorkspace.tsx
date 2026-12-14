@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   useCallback,
   useDeferredValue,
@@ -28,6 +29,7 @@ import type {
 } from "~/features/candidates/SolverControls";
 import { ProjectEditorWorkspace } from "~/features/editor/ProjectEditorWorkspace";
 import { applyProjectGripLimit } from "~/features/editor/editorModel";
+import { CURRENT_VERSION } from "~/features/changelog/changelog";
 import { CaseDrawer } from "~/features/planning-case/PlanningCaseChrome";
 import {
   PlanningCaseWorkbench,
@@ -2637,6 +2639,18 @@ export function PlannerProjectWorkspace({
               setSaveFailure(null);
             }}
           />
+          <Link
+            className="text-action"
+            href="/changelog"
+            title={t("changelog.linkTitle", { version: CURRENT_VERSION })}
+            onClick={(event) => {
+              if (!confirmDiscardUnsaved(t("changelog.title"))) {
+                event.preventDefault();
+              }
+            }}
+          >
+            {t("changelog.link")}
+          </Link>
           <LanguageSwitcher />
         </div>
       </header>

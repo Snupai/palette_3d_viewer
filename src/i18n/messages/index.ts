@@ -33,6 +33,8 @@ import { adminEn } from "./en/admin";
 import { conflictEn } from "./en/conflict";
 import { authEn } from "./en/auth";
 import { localImportEn } from "./en/localImport";
+import { changelogDe } from "./de/changelog";
+import { changelogEn } from "./en/changelog";
 
 /**
  * German is the source language: its key set defines `MessageKey`. Every other
@@ -60,6 +62,7 @@ export const de = {
   ...authDe,
   ...localImportDe,
   ...browserSyncDe,
+  ...changelogDe,
 } as const;
 
 export type MessageKey = keyof typeof de;
@@ -83,6 +86,7 @@ export const en: Messages = {
   ...authEn,
   ...localImportEn,
   ...browserSyncEn,
+  ...changelogEn,
 };
 
 export const MESSAGES: Record<Locale, Messages> = { de, en };

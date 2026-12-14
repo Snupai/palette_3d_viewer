@@ -1680,3 +1680,57 @@ details:has(> .report-sheet) {
 .library-results {
   min-width: 0;
 }
+
+/* Version history (/changelog). */
+.changelog-list {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.changelog-release {
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--surface);
+}
+.changelog-release h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.changelog-version {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.changelog-meta {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.changelog-current {
+  padding: 1px 8px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.changelog-group + .changelog-group {
+  margin-top: 10px;
+}
+.changelog-kind {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.changelog-group ul {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  line-height: 1.45;
+}
