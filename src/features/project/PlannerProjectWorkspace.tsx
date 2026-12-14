@@ -59,9 +59,12 @@ import { RoboticsWorkspace } from "~/features/robotics/RoboticsWorkspace";
 import {
   createInitialRobotWorkspaceSettings,
   createRobotReadiness,
-  materializeRobotWorkspace,
+  materializeRobotWorkspaceCycles,
+  robotWorkspaceKinematicsRequest,
   type RobotWorkspaceSettings,
 } from "~/features/robotics/robotWorkspaceModel";
+import { applyCellKinematics } from "~/features/robotics/cellKinematicsModel";
+import { useCellKinematics } from "~/features/robotics/useCellKinematics";
 import {
   createInitialStackWorkspaceState,
   materializeStackWorkspace,
@@ -1722,41 +1725,67 @@ export function PlannerProjectWorkspace({
         : null,
     [robotSettings, workspaceProject],
   );
+  // Robot cycles are cheap and derived synchronously; the UR10e kinematics
+  // (seconds on full stacks) run in the kinematics worker, keyed by the cell
+  // cycles and package weight, and are attached only to the cycles they were
+  // computed for — until then the materialization reports them as pending.
   // While the pattern editor is open every edit changes the draft: derive the
-  // robot cycles in a deferred render so the edit paints first, and skip the
-  // UR10e kinematics (seconds on full stacks), which the editor does not show.
-  // Robotics, Simulation and Report get the full materialization.
+  // cycles in a deferred render so the edit paints first, and skip the
+  // kinematics, which the editor does not show.
   const editorOpen = activeTool === "editor";
   const deferredWorkspaceProject = useDeferredValue(workspaceProject);
   const robotProject = editorOpen ? deferredWorkspaceProject : workspaceProject;
-  const robotMaterialization = useMemo(
+  const robotCycleMaterialization = useMemo(
     () =>
       robotProject && resolvedRobotSettings
-        ? materializeRobotWorkspace(robotProject, resolvedRobotSettings, {
-            kinematics: !editorOpen,
-          })
+        ? materializeRobotWorkspaceCycles(robotProject, resolvedRobotSettings)
         : null,
-    [editorOpen, resolvedRobotSettings, robotProject],
+    [resolvedRobotSettings, robotProject],
+  );
+  const kinematicsRequest = useMemo(
+    () =>
+      !editorOpen && robotProject && robotCycleMaterialization
+        ? robotWorkspaceKinematicsRequest(
+            robotProject,
+            robotCycleMaterialization,
+          )
+        : null,
+    [editorOpen, robotCycleMaterialization, robotProject],
+  );
+  const kinematicsRun = useCellKinematics(kinematicsRequest);
+  const robotMaterialization = useMemo(
+    () =>
+      robotCycleMaterialization && !editorOpen
+        ? applyCellKinematics(
+            robotCycleMaterialization,
+            kinematicsRequest,
+            kinematicsRun,
+          )
+        : robotCycleMaterialization,
+    [editorOpen, kinematicsRequest, kinematicsRun, robotCycleMaterialization],
   );
   const robotPreviewData = useMemo(() => {
-    const preview = robotMaterialization
-      ? robotCycleMaterializationToPalletData(robotMaterialization)
+    const preview = robotCycleMaterialization
+      ? robotCycleMaterializationToPalletData(robotCycleMaterialization)
       : null;
     return preview && preview.layer_count > 0 ? preview : null;
-  }, [robotMaterialization]);
+  }, [robotCycleMaterialization]);
   const robotCycleCount = robotMaterialization?.cycles.length ?? 0;
   const activeToolGate = activeTool
     ? productionToolGate(activeTool, workspaceProject, robotCycleCount, t)
     : null;
+  // The workbench viewer stays mounted behind the editor overlay: feed it the
+  // saved plan while the editor is open, so edits do not rebuild its scene.
+  const workbenchProject = editorOpen ? selectedProject : workspaceProject;
   const savedCurrentPalletData = useMemo(() => {
-    if (!workspaceProject) return null;
+    if (!workbenchProject) return null;
     try {
-      const data = projectSolutionToPalletData(workspaceProject);
+      const data = projectSolutionToPalletData(workbenchProject);
       return data.layer_count > 0 ? data : null;
     } catch {
       return null;
     }
-  }, [workspaceProject]);
+  }, [workbenchProject]);
   const currentPalletData = candidatePreviewData ?? savedCurrentPalletData;
   const resolvedCurrentLayerIndex = currentPalletData?.layer_count
     ? Math.min(currentLayerIndex, currentPalletData.layer_count - 1)
@@ -1853,14 +1882,20 @@ export function PlannerProjectWorkspace({
     const robotReadinessNotChecked = robotReadinessItems.some(
       ({ status }) => status === "not-checked",
     );
+    // Never claim a pass (or report findings) while the kinematics run.
+    const robotReadinessPending = robotReadinessItems.some(
+      ({ status }) => status === "pending",
+    );
     const robotReadinessStatus: ValidationLedgerRow["status"] =
       robotReadinessBlocked
         ? "BLOCKED"
-        : robotReadinessWarning
-          ? "OBSERVED"
-          : robotReadinessNotChecked
-            ? "SKIPPED"
-            : "PASS";
+        : robotReadinessPending
+          ? "SKIPPED"
+          : robotReadinessWarning
+            ? "OBSERVED"
+            : robotReadinessNotChecked
+              ? "SKIPPED"
+              : "PASS";
     const observedEquipmentSelected = robotReadinessItems.some(
       ({ id, status }) => id === "equipment" && status === "warning",
     );
@@ -1938,7 +1973,9 @@ export function PlannerProjectWorkspace({
                 ? t("project.ledger.robotObservedEquipment")
                 : t("project.ledger.robotObserved")
               : robotReadinessStatus === "SKIPPED"
-                ? t("project.ledger.robotSkipped")
+                ? robotReadinessPending
+                  ? t("project.ledger.robotPending")
+                  : t("project.ledger.robotSkipped")
                 : t("project.ledger.robotBlocked"),
         detail: robotReadinessDetail || undefined,
       },

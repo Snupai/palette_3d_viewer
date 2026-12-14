@@ -16,8 +16,12 @@ import {
 } from "~/domain/robotics";
 import type { Translate } from "~/i18n";
 import {
-  createBundledCellKinematics,
+  applyCellKinematics,
+  cellKinematicsStatusOf,
+  createBundledCellKinematicsRequest,
   describeCellKinematics,
+  runCellKinematics,
+  type CellKinematicsRequest,
 } from "~/features/robotics/cellKinematicsModel";
 import type { ViewerScenePose } from "~/components/rob-viewer/viewerTypes";
 
@@ -56,6 +60,7 @@ export type RobotExportWorkspaceSettings = {
 };
 
 export type RobotReadinessStatus =
+  | "pending"
   | "complete"
   | "needs-input"
   | "engineering"
@@ -273,46 +278,74 @@ export function validateRobotWorkspaceSettings(
   return diagnostics;
 }
 
+/**
+ * Robot cycles of the workspace with their reach/collision/pose findings and
+ * the settings validation, without the UR10e cell kinematics (cheap: tens of
+ * milliseconds). The kinematics status is `skipped`; attach a check with
+ * `applyCellKinematics` for the request from `robotWorkspaceKinematicsRequest`.
+ */
+export function materializeRobotWorkspaceCycles(
+  project: Project,
+  settings: RobotWorkspaceSettings,
+): RobotCycleMaterialization {
+  const materialized = materializeRobotCycles(
+    project,
+    materializationOptionsFromWorkspace(settings),
+  );
+  const diagnostics = validateRobotWorkspaceSettings(settings);
+  return {
+    ...materialized,
+    cellKinematics: null,
+    cellLayerLifts: null,
+    cellKinematicsStatus: "skipped",
+    ...(diagnostics.length > 0
+      ? {
+          diagnostics: [...materialized.diagnostics, ...diagnostics],
+          valid: false,
+        }
+      : {}),
+  };
+}
+
+/** UR10e check input for workspace cycles; null outside the bundled cell. */
+export function robotWorkspaceKinematicsRequest(
+  project: Project,
+  materialization: RobotCycleMaterialization,
+): CellKinematicsRequest | null {
+  return createBundledCellKinematicsRequest(project, materialization, (pose) =>
+    robotPoseToViewerPose(pose, project, materialization),
+  );
+}
+
 export function materializeRobotWorkspace(
   project: Project,
   settings: RobotWorkspaceSettings,
   options: {
     /**
      * Solve the UR10e cell kinematics (IK for every waypoint and the lift
-     * height per layer). By far the most expensive part; callers that only
-     * need cycles and their reach/collision/pose findings, such as the
-     * pattern editor on every edit, skip it and report it as not checked.
+     * height per layer) synchronously. By far the most expensive part
+     * (seconds on full stacks); the workspace runs it in the kinematics
+     * worker instead, and the .rob export never needs it.
      */
     kinematics?: boolean;
   } = {},
 ): RobotCycleMaterialization {
-  const materialized = materializeRobotCycles(
-    project,
-    materializationOptionsFromWorkspace(settings),
-  );
+  const materialization = materializeRobotWorkspaceCycles(project, settings);
+  if (!(options.kinematics ?? true)) return materialization;
   // UR10e findings are warnings: the cell calibration is CAD-derived, so they
   // inform the plan review without blocking the derived .rob export.
-  const kinematics =
-    (options.kinematics ?? true)
-      ? createBundledCellKinematics(project, materialized, (pose) =>
-          robotPoseToViewerPose(pose, project, materialized),
-        )
-      : null;
-  const materialization: RobotCycleMaterialization = {
-    ...materialized,
-    diagnostics: [
-      ...materialized.diagnostics,
-      ...(kinematics?.diagnostics ?? []),
-    ],
-    cellKinematics: kinematics?.summary ?? null,
-  };
-  const diagnostics = validateRobotWorkspaceSettings(settings);
-  if (diagnostics.length === 0) return materialization;
-  return {
-    ...materialization,
-    diagnostics: [...materialization.diagnostics, ...diagnostics],
-    valid: false,
-  };
+  const request = robotWorkspaceKinematicsRequest(project, materialization);
+  return applyCellKinematics(
+    materialization,
+    request,
+    request
+      ? {
+          key: request.key,
+          status: "checked",
+          outcome: runCellKinematics(request),
+        }
+      : null,
+  );
 }
 
 function hasDiagnosticError(
@@ -362,7 +395,11 @@ export function createRobotReadiness(
     ({ code }) => code === "reach-not-checked-zero-radius-sentinel",
   );
   const collisionBlocked = hasDiagnosticError(materialization, ["collision"]);
-  const kinematics = describeCellKinematics(materialization.cellKinematics, t);
+  const kinematics = describeCellKinematics(
+    materialization.cellKinematics,
+    t,
+    cellKinematicsStatusOf(materialization),
+  );
 
   return [
     {
@@ -570,26 +607,25 @@ export type ProjectRobDownload = {
   diagnostics: readonly RobotDiagnostic[];
 };
 
-/** One-click project-derived .rob using default mapping and integer rounding. */
+/**
+ * One-click project-derived .rob using default mapping and integer rounding.
+ * The .rob carries no UR10e kinematics, so they are not solved here (seconds
+ * on full stacks for identical text). `exportProjectRob` runs the blocking
+ * preflight itself and verifies the parser round-trip.
+ */
 export function exportProjectRobDownload(project: Project): ProjectRobDownload {
   const fileName = robDownloadFileName(project);
-  const materialization = materializeRobotWorkspace(
+  const materialization = materializeRobotWorkspaceCycles(
     project,
     createInitialRobotWorkspaceSettings(project),
   );
-  const gate = projectRobExportGate(
+  const result = exportProjectRob(
     materialization,
-    createInitialRobotExportSettings(),
+    robExportOptionsFromWorkspace(
+      createInitialRobotExportSettings(),
+      materialization,
+    ),
   );
-  if (!gate.enabled) {
-    return {
-      ok: false,
-      fileName,
-      text: null,
-      diagnostics: gate.preflight.diagnostics,
-    };
-  }
-  const result = exportProjectRob(materialization, gate.options);
   return {
     ok: result.ok,
     fileName,

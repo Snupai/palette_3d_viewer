@@ -34,7 +34,10 @@ import {
 import { DiagnosticsPanel } from "~/features/robotics/DiagnosticsPanel";
 import { ExportMappingPanel } from "~/features/robotics/ExportMappingPanel";
 import { GeneratedPickupTable } from "~/features/robotics/GeneratedPickupTable";
-import { NumericDraftField } from "~/features/robotics/NumericDraftField";
+import {
+  DraftField,
+  NumericDraftField,
+} from "~/features/robotics/NumericDraftField";
 import { ObstacleEditor } from "~/features/robotics/ObstacleEditor";
 import { ReadinessPanel } from "~/features/robotics/ReadinessPanel";
 import {
@@ -668,19 +671,16 @@ export function RoboticsWorkspace({
                       </select>
                     </label>
                   </div>
-                  <label className="ed-field">
-                    {t("robotics.pickReferenceSource")}
-                    <input
-                      value={settings.pickReferenceSource}
-                      onChange={(event) =>
-                        onSettingsChange({
-                          ...settings,
-                          pickReferenceSource: event.target.value,
-                        })
-                      }
-                      className="ui-input"
-                    />
-                  </label>
+                  <DraftField
+                    label={t("robotics.pickReferenceSource")}
+                    value={settings.pickReferenceSource}
+                    onChange={(value) =>
+                      onSettingsChange({
+                        ...settings,
+                        pickReferenceSource: value,
+                      })
+                    }
+                  />
                 </div>
               </details>
 

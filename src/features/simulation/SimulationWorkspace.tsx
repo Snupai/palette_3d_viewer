@@ -17,7 +17,6 @@ import {
   createRobotTimeline,
   seekRobotTimeline,
   blendUr10eCellPoses,
-  planUr10eLayerLifts,
   solveUr10eCellPoseAtLift,
   stationPointToPallet,
   ur10eSegmentLiftMm,
@@ -135,11 +134,14 @@ export function SimulationWorkspace({
     [config, viewerCycles],
   );
   // The lift starts at the bottom and rises layer by layer (one height per
-  // layer), exactly as the UR10e checks assume.
-  const layerLifts = useMemo(
-    () => (sceneCalibration ? planUr10eLayerLifts(viewerCycles) : null),
-    [sceneCalibration, viewerCycles],
-  );
+  // layer): the heights the UR10e check planned for exactly these cycles.
+  // While that check still runs in the background the arm is not posed.
+  const layerLifts = sceneCalibration
+    ? (materialization.cellLayerLifts ?? null)
+    : null;
+  const kinematicsPending =
+    sceneCalibration !== null &&
+    materialization.cellKinematicsStatus === "pending";
   const [cursorMs, setCursorMs] = useState(0);
   const [direction, setDirection] = useState<PlaybackDirection>("forward");
   const [speed, setSpeed] = useState(1);
@@ -569,7 +571,15 @@ export function SimulationWorkspace({
                 }
                 className="accent-brand"
               />
-              {shownArm ? (
+              {kinematicsPending ? (
+                <p
+                  role="status"
+                  className="text-muted text-micro mt-1"
+                  data-testid="simulation-kinematics-pending"
+                >
+                  {t("simulation.lift.pending")}
+                </p>
+              ) : shownArm ? (
                 <p className="text-muted text-micro mt-1">
                   {t("simulation.lift.automatic")}
                 </p>

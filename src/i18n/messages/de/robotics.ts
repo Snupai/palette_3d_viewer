@@ -167,6 +167,7 @@ export const roboticsDe = {
   "robotics.status.complete": "Bereit",
   "robotics.status.needs-input": "Eingabe nötig",
   "robotics.status.engineering": "Technik prüfen",
+  "robotics.status.pending": "Wird geprüft",
   "robotics.status.not-checked": "Nicht geprüft",
   "robotics.status.warning": "Prüfen",
   "robotics.status.blocked": "Blockiert",
@@ -236,6 +237,9 @@ export const roboticsDe = {
 
   // UR10e lift-cell kinematics
   "robotics.item.kinematics": "UR10e-Kinematik",
+  "robotics.kinematics.pending":
+    "UR10e-Kinematik wird im Hintergrund geprüft …",
+  "robotics.kinematics.failed": "UR10e-Kinematik konnte nicht geprüft werden.",
   "robotics.kinematics.notChecked":
     "Nicht geprüft: Nur geführte Pläne mit Griffen laufen in der mitgelieferten UR10e-Hubzelle.",
   "robotics.kinematics.reach":

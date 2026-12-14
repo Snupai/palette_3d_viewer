@@ -6,7 +6,10 @@ import type {
 } from "~/domain/project/projectSchema";
 import type { PlaceApproachDirection } from "~/domain/placeApproach";
 import type { MaterializedStackResult } from "~/domain/stack/types";
-import type { Ur10eCellKinematicsSummary } from "~/domain/robotics/ur10eCell";
+import type {
+  Ur10eCellKinematicsSummary,
+  Ur10eLayerLift,
+} from "~/domain/robotics/ur10eCell";
 
 export type RobotDiagnosticSeverity = "info" | "warning" | "error";
 
@@ -329,4 +332,23 @@ export type RobotCycleMaterialization = {
    * runs in the bundled cell; absent or null means kinematics were not checked.
    */
   cellKinematics?: Ur10eCellKinematicsSummary | null;
+  /**
+   * Lift height per layer the kinematics planned (the simulation replays
+   * them); null until the kinematics of exactly these cycles are checked.
+   */
+  cellLayerLifts?: readonly Ur10eLayerLift[] | null;
+  /**
+   * Where the UR10e check stands: `pending` while it runs in the background
+   * for these cycles, `skipped` when the caller did not ask for it,
+   * `not-applicable` outside the bundled cell, `failed` when the check threw.
+   * Absent means `checked` when `cellKinematics` is set, else `skipped`.
+   */
+  cellKinematicsStatus?: CellKinematicsStatus;
 };
+
+export type CellKinematicsStatus =
+  | "checked"
+  | "pending"
+  | "skipped"
+  | "not-applicable"
+  | "failed";

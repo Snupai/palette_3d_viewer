@@ -127,6 +127,8 @@ export const projectEn = {
     "The bundled default equipment profile is selected; current checks do not establish calibrated production readiness.",
   "project.ledger.robotObserved":
     "Robot checks completed with unverified or uncalibrated limitations.",
+  "project.ledger.robotPending":
+    "The UR10e kinematics are still being checked; no robot-readiness pass is claimed until then.",
   "project.ledger.robotSkipped":
     "No robot-readiness pass is claimed because at least one workspace check was not run.",
   "project.ledger.robotBlocked":

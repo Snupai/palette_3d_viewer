@@ -18,6 +18,7 @@ import type {
 } from "~/domain/stack";
 import { palletLayerToPatternPreview } from "~/lib/previewAdapters";
 import {
+  cellKinematicsStatusOf,
   describeCellKinematics,
   type CellKinematicsDescription,
 } from "~/features/robotics/cellKinematicsModel";
@@ -369,7 +370,11 @@ export function createPlanningReportModel(input: {
     warnings: reportWarnings(materialization, t),
     layerSequence: layerSequence(materialization),
     robotCycles,
-    robotKinematics: describeCellKinematics(materialization.cellKinematics, t),
+    robotKinematics: describeCellKinematics(
+      materialization.cellKinematics,
+      t,
+      cellKinematicsStatusOf(materialization),
+    ),
     provenanceNotes: [
       t("reporting.model.note.svg"),
       t("reporting.model.note.capture"),

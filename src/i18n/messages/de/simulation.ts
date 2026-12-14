@@ -25,6 +25,8 @@ export const simulationDe = {
   // Lift
   "simulation.lift.title": "Hub (Ewellix)",
   "simulation.lift.position": "Hubposition Ewellix",
+  "simulation.lift.pending":
+    "UR10e-Kinematik wird geprüft; Arm und Hub folgen, sobald sie fertig ist.",
   "simulation.lift.automatic":
     "Der Hub folgt während der Simulation der UR10e-Kinematik.",
   // Timing
