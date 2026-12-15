@@ -14,11 +14,13 @@ import {
 import type { PalletData } from "~/domain/palletTypes";
 import type { Project } from "~/domain/project/projectSchema";
 import {
+  UR_PALETTE_TEST_INSTALLATION,
   UR_PALETTE_TEST_PROGRAM,
   createRobotTimeline,
   createRobotTimelineFromMoves,
   poseUrProgramSegment,
   seekRobotTimeline,
+  solveUr10eCellPoseAtLift,
   stationPointToPallet,
   type RobotCycleMaterialization,
   type RobotTimelineConfig,
@@ -213,7 +215,19 @@ export function SimulationWorkspace({
     programPlan && sample
       ? poseUrProgramSegment(sample.segment, sample.segmentProgress)
       : null;
-  const armSolution = shownArm?.solution ?? null;
+  // Without a posable arm (an end out of reach), still report why.
+  const armSolution =
+    shownArm?.solution ??
+    (programPlan && sample
+      ? solveUr10eCellPoseAtLift(
+          sample.pose,
+          (sample.segment.liftMm?.from ?? 0) +
+            ((sample.segment.liftMm?.to ?? 0) -
+              (sample.segment.liftMm?.from ?? 0)) *
+              sample.segmentProgress,
+          UR_PALETTE_TEST_INSTALLATION,
+        )
+      : null);
   const simulationFrame = createSimulationFrame(
     timeline,
     cursorMs,

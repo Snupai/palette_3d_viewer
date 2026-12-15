@@ -183,6 +183,10 @@ describe("program route", () => {
       { layerId: "layer-3", liftMm: 250 },
     ]);
     const second = moves.filter(({ cycleIndex }) => cycleIndex === 1);
+    // The simulation's pause between grips closes the first grip.
+    expect(
+      moves.filter(({ cycleIndex }) => cycleIndex === 0).at(-1)!.kind,
+    ).toBe("between-cycle-dwell");
     // Layer end home, then the lift raises the arm in place.
     expect(second[0]!.kind).toBe("lift-move");
     expect([second[0]!.from.liftMm, second[0]!.to.liftMm]).toEqual([0, 250]);

@@ -700,6 +700,8 @@ export function createUrProgramRoute(
     if (lastInLayer) {
       go(index, "home-move", "joint", home("home", program.homes.near, liftMm));
     }
+    // Simulation pause between grips (not part of the program).
+    if (next) dwell(index, "between-cycle-dwell");
     if (!next) {
       go(
         index,
