@@ -296,7 +296,7 @@ describe("PlannerProjectWorkspace robotics integration", () => {
         .parentElement!;
     await waitFor(() => {
       expect(kinematicsItem().textContent).toContain(
-        "5 von 5 Bahnstützpunkten",
+        "13 von 13 Bahnstützpunkten",
       );
     });
 
@@ -305,20 +305,41 @@ describe("PlannerProjectWorkspace robotics integration", () => {
     fireEvent.change(source, { target: { value: "Survey sheet 7" } });
     fireEvent.blur(source);
     expect(kinematicsItem().textContent).not.toContain("Wird geprüft");
-    expect(kinematicsItem().textContent).toContain("5 von 5 Bahnstützpunkten");
+    expect(kinematicsItem().textContent).toContain(
+      "13 von 13 Bahnstützpunkten",
+    );
 
-    // A geometry-relevant setting is committed on blur and re-checked in the
-    // background; until then the item reports the check as pending.
+    // The travel height does not move the program's waypoints (it uses its
+    // own sichere_hoehe), so the finished check stays.
     const clearance = screen.getByLabelText("Fahrhöhe über dem Stapel (mm)");
     fireEvent.change(clearance, { target: { value: "250" } });
-    expect(kinematicsItem().textContent).toContain("5 von 5 Bahnstützpunkten");
     fireEvent.blur(clearance);
+    expect(kinematicsItem().textContent).toContain(
+      "13 von 13 Bahnstützpunkten",
+    );
+
+    // A pick point moves the exported pick coordinates the program reads; it
+    // is committed on blur and re-checked in the background, pending until then.
+    for (const [label, value] of [
+      ["X (mm)", "100"],
+      ["Y (mm)", "-100"],
+    ] as const) {
+      const field = screen.getByLabelText(label);
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    }
+    expect(kinematicsItem().textContent).toContain(
+      "13 von 13 Bahnstützpunkten",
+    );
+    const pickZ = screen.getByLabelText("Z (mm)");
+    fireEvent.change(pickZ, { target: { value: "250" } });
+    fireEvent.blur(pickZ);
     expect(kinematicsItem().textContent).toBe(
       "Wird geprüftUR10e-KinematikUR10e-Kinematik wird im Hintergrund geprüft …",
     );
     await waitFor(() => {
       expect(kinematicsItem().textContent).toContain(
-        "5 von 5 Bahnstützpunkten",
+        "13 von 13 Bahnstützpunkten",
       );
     });
   });

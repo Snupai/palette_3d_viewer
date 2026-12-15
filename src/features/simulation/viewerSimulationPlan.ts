@@ -7,7 +7,20 @@ import {
   interpolateViewerYawDeg,
   viewerFrameFromReference,
 } from "~/components/rob-viewer/viewerPoseMath";
-import type { RobotCycle, RobotPose } from "~/domain/robotics";
+import {
+  UR_PALETTE_TEST_PROGRAM,
+  createUrProgramRoute,
+  robGripForCycle,
+  urFrameInCell,
+  type RobotCycle,
+  type RobotCycleMaterialization,
+  type RobotPose,
+  type RobotTimelineMove,
+  type Ur10eCellPose,
+  type UrPalletizingProgram,
+  type UrProgramRoute,
+} from "~/domain/robotics";
+import type { Project } from "~/domain/project/projectSchema";
 
 function asTimelinePose(pose: ViewerScenePose): RobotPose {
   return {
@@ -174,4 +187,119 @@ export function timelinePoseToViewerPose(pose: RobotPose): ViewerScenePose {
     positionMm: { ...pose.positionMm },
     yawDeg: pose.yawDeg,
   };
+}
+
+/**
+ * Route of the cell's controller program (`Palette_test`) for a plan in the
+ * calibrated bundled cell. The program reads every grip from the exported
+ * `.rob` line; its pick frame `Aufnahme` sits on the belt top, its pallet
+ * frame `Palette_extend` is the calibrated pallet frame turned by 180°
+ * (`p[-x, -y, …]`). Place heights come from the planned stack. Null without
+ * a pallet, a stack or cycles.
+ */
+export function createBundledCellProgramRoute(
+  project: Pick<Project, "package" | "pallet">,
+  materialization: Pick<RobotCycleMaterialization, "cycles" | "stack">,
+  calibration: ViewerSceneCalibrationConfig,
+  program: UrPalletizingProgram = UR_PALETTE_TEST_PROGRAM,
+): UrProgramRoute | null {
+  const stack = materialization.stack;
+  if (!project.pallet || !stack || materialization.cycles.length === 0) {
+    return null;
+  }
+  const inputDirection =
+    project.package.inletOrientation === "crosswise" ? 1 : 0;
+  const layers = new Map(
+    stack.packageLayers.map((layer) => [layer.packageLayerIndex, layer]),
+  );
+  const layerNumbers = new Map<string, number>();
+  const cycles = [];
+  for (const cycle of materialization.cycles) {
+    const layer = layers.get(cycle.physicalLayerIndex);
+    if (!layer) return null;
+    if (!layerNumbers.has(cycle.physicalLayerId)) {
+      layerNumbers.set(cycle.physicalLayerId, layerNumbers.size + 1);
+    }
+    const grip = robGripForCycle(cycle, inputDirection);
+    cycles.push({
+      cycleId: cycle.id,
+      physicalLayerId: cycle.physicalLayerId,
+      layerNumber: layerNumbers.get(cycle.physicalLayerId)!,
+      grip: {
+        pickX: grip.pickX,
+        pickY: grip.pickY,
+        pickRotation: grip.pickRotation,
+        x: grip.x,
+        y: grip.y,
+        rotation: grip.rotation,
+        count: grip.numPackages,
+        dx: grip.dx,
+        dy: grip.dy,
+      },
+      placeTcpZMm: calibration.palletPose.positionMm.z + layer.zTopMm,
+    });
+  }
+  const aufnahme = urFrameInCell(program.aufnahme);
+  return createUrProgramRoute({
+    cycles,
+    frames: {
+      pick: {
+        originMm: {
+          ...aufnahme.originMm,
+          z: calibration.pickupSurfaceZMm ?? aufnahme.originMm.z,
+        },
+        yawDeg: aufnahme.yawDeg,
+      },
+      pallet: {
+        originMm: { ...calibration.palletPose.positionMm },
+        yawDeg: calibration.palletPose.yawDeg + 180,
+      },
+    },
+    packageHeightMm: project.package.dimensionsMm.height,
+    palletHeightMm: project.pallet.dimensionsMm.height,
+    program,
+  });
+}
+
+function cellTimelinePose(pose: Ur10eCellPose): RobotPose {
+  return {
+    frame: "pallet",
+    positionMm: { ...pose.positionMm },
+    yawDeg: pose.yawDeg,
+  };
+}
+
+/**
+ * Simulation cycles and timeline moves of a program route: each cycle's pick
+ * and place are the program's, so packages ride with the programmed TCP.
+ */
+export function programSimulationPlan(
+  route: UrProgramRoute,
+  viewerCycles: readonly RobotCycle[],
+): { cycles: readonly RobotCycle[]; moves: readonly RobotTimelineMove[] } {
+  const cycles = viewerCycles.map((cycle, index) => {
+    const poses = route.cyclePoses[index];
+    if (!poses) return cycle;
+    return {
+      ...cycle,
+      pickPose: cellTimelinePose(poses.pick),
+      transferPose: cellTimelinePose(poses.overPallet),
+      placePose: cellTimelinePose(poses.place),
+      placeApproachPose: cellTimelinePose(poses.placeApproach),
+    };
+  });
+  const moves = route.moves.map(
+    (move): RobotTimelineMove => ({
+      cycleIndex: move.cycleIndex,
+      kind: move.kind,
+      motion: move.motion,
+      fromPose: cellTimelinePose(move.from.pose),
+      toPose: cellTimelinePose(move.to.pose),
+      liftMm: { from: move.from.liftMm, to: move.to.liftMm },
+      ...(move.speedMmPerSec !== undefined
+        ? { speedMmPerSec: move.speedMmPerSec }
+        : {}),
+    }),
+  );
+  return { cycles, moves };
 }

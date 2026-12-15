@@ -4,14 +4,12 @@ import {
   BUNDLED_UR10E_CELL,
   GRIPPER_FLANGE_OFFSET_X_MM,
   GRIPPER_FLANGE_TO_SUCTION_MM,
-  blendUr10eCellPoses,
   createUr10eCellSolver,
   planUr10eLayerLifts,
   solveUr10eCellPose,
   ur10eBaseTransform,
   ur10eLiftCandidates,
   ur10ePreferredBranch,
-  ur10eSegmentLiftMm,
   validateUr10eCellKinematics,
   type Ur10eCellPose,
 } from "~/domain/robotics/ur10eCell";
@@ -221,19 +219,6 @@ describe("UR10e layer lift plan", () => {
       { layerId: "layer-3", liftMm: 350 },
     ]);
   });
-
-  it("moves the lift to the new layer height during the retract only", () => {
-    const plan = [
-      { layerId: "layer-1", liftMm: 0 },
-      { layerId: "layer-2", liftMm: 300 },
-    ];
-    const cycles = stacked.slice(0, 2);
-    expect(ur10eSegmentLiftMm(plan, cycles, 1, "cycle-retract", 0.25)).toBe(75);
-    expect(ur10eSegmentLiftMm(plan, cycles, 1, "cycle-traverse", 0.25)).toBe(
-      300,
-    );
-    expect(ur10eSegmentLiftMm(plan, cycles, 0, "cycle-retract", 0.5)).toBe(0);
-  });
 });
 
 describe("UR10e cycle checks", () => {
@@ -422,25 +407,6 @@ describe("UR10e cycle checks", () => {
       "place-approach",
       "place",
     ]);
-  });
-
-  it("blends joints between the solved ends of a move", () => {
-    const blend = blendUr10eCellPoses(
-      { positionMm: { x: 1_492, y: 207, z: 1_162 }, yawDeg: -90 },
-      { positionMm: { x: 789, y: 795, z: 1_162 }, yawDeg: 90 },
-      0.5,
-    );
-    expect(blend?.liftMm).toBeCloseTo(760.5, 9);
-    expect(degrees(blend!.joints)).toEqual([
-      75.227371, -16.403163, 141.736582, -215.333418, -90, -59.772629,
-    ]);
-    expect(
-      blendUr10eCellPoses(
-        { positionMm: { x: 3_000, y: 3_000, z: 500 }, yawDeg: 0 },
-        PICKUP,
-        0.5,
-      ),
-    ).toBeNull();
   });
 
   it("solves every pose identically regardless of the cycle order", () => {

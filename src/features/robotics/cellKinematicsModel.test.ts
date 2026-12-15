@@ -28,7 +28,6 @@ import {
   materializeRobotWorkspace,
   materializeRobotWorkspaceCycles,
   robExportOptionsFromWorkspace,
-  robotPoseToViewerPose,
   robotWorkspaceKinematicsRequest,
 } from "~/features/robotics/robotWorkspaceModel";
 import { libraryRobDownload } from "~/features/project/projectRobDownload";
@@ -101,6 +100,15 @@ function materialize(project: Project) {
   );
 }
 
+const REFERENCE_LAYER_LIFTS = [
+  { layerId: "layer-1", liftMm: 0 },
+  { layerId: "layer-2", liftMm: 0 },
+  { layerId: "layer-3", liftMm: 250 },
+  { layerId: "layer-4", liftMm: 500 },
+  { layerId: "layer-5", liftMm: 750 },
+  { layerId: "layer-6", liftMm: 900 },
+];
+
 describe("bundled UR10e cell kinematics", () => {
   it("leaves the kinematics unchecked when the caller skips them", () => {
     const project = referenceProject({ weightKg: 5 });
@@ -124,27 +132,25 @@ describe("bundled UR10e cell kinematics", () => {
   it("solves every waypoint of the reference plan and reproduces it by FK", () => {
     const project = referenceProject({ weightKg: 5 });
     const materialization = materialize(project);
-    const result = createBundledCellKinematics(
-      project,
-      materialization,
-      (pose) => robotPoseToViewerPose(pose, project, materialization),
-    );
+    const result = createBundledCellKinematics(project, materialization);
 
     expect(materialization.cycles).toHaveLength(36);
     expect(result?.summary).toEqual({
       robot: "UR10e",
       installationId: "bundled-ur10e-lift-cell",
       cycleCount: 36,
-      // 36 × 5 carried waypoints + 35 × 3 return waypoints (incl. the via point).
-      waypointCount: 285,
-      solvedWaypointCount: 285,
+      // Program route (`Palette_test`): start home + 36 × 11 grip waypoints
+      // + 6 layer-end homes, 4 lift moves and the pallet change with lift down.
+      waypointCount: 438,
+      solvedWaypointCount: 438,
       unreachableWaypointCount: 0,
       jointLimitWaypointCount: 0,
       singularWaypointCount: 0,
       configurationChangeCount: 0,
-      pathSampleCount: 747,
+      // 36 × 4 linear moves (movel) × 3 samples; joint moves are not sampled.
+      pathSampleCount: 432,
       unsolvedPathSampleCount: 0,
-      liftUsedMm: { min: 0, max: 170 },
+      liftUsedMm: { min: 0, max: 900 },
       payload: {
         status: "checked",
         maxPayloadKg: 5,
@@ -154,15 +160,9 @@ describe("bundled UR10e cell kinematics", () => {
       },
     });
     expect(result?.diagnostics).toEqual([]);
-    // The lift starts at the bottom and only rises once layer 6 needs it.
-    expect(result?.layerLifts).toEqual([
-      { layerId: "layer-1", liftMm: 0 },
-      { layerId: "layer-2", liftMm: 0 },
-      { layerId: "layer-3", liftMm: 0 },
-      { layerId: "layer-4", liftMm: 0 },
-      { layerId: "layer-5", liftMm: 0 },
-      { layerId: "layer-6", liftMm: 170 },
-    ]);
+    // The program raises the lift by one package height per layer once the
+    // stack (144 mm pallet + 250 mm per layer) reaches 750 mm, capped at 900.
+    expect(result?.layerLifts).toEqual(REFERENCE_LAYER_LIFTS);
     expect(materialization.cellKinematics).toEqual(result?.summary);
 
     let worstPositionMm = 0;
@@ -219,8 +219,8 @@ describe("bundled UR10e cell kinematics", () => {
     ).toEqual({
       status: "warning",
       lines: [
-        "285 von 285 Bahnstützpunkten sind mit UR10e und Hubachse innerhalb der Gelenkgrenzen erreichbar.",
-        "Alle 747 Zwischenpunkte der geraden Bahnsegmente sind erreichbar.",
+        "438 von 438 Bahnstützpunkten sind mit UR10e und Hubachse innerhalb der Gelenkgrenzen erreichbar.",
+        "Alle 432 Zwischenpunkte der geraden Bahnsegmente sind erreichbar.",
         "Kein Stützpunkt liegt nahe einer Singularität.",
         "Traglast in 36 Griffen überschritten (höchstens 13,0 kg von 12,5 kg).",
         "Die Greifermasse ist nicht hinterlegt; gezählt sind nur die Pakete.",
@@ -257,7 +257,7 @@ describe("bundled UR10e cell kinematics", () => {
       label: "UR10e-Kinematik",
       status: "warning",
       evidence:
-        "285 von 285 Bahnstützpunkten sind mit UR10e und Hubachse innerhalb der Gelenkgrenzen erreichbar. Alle 747 Zwischenpunkte der geraden Bahnsegmente sind erreichbar. Kein Stützpunkt liegt nahe einer Singularität. Paketgewicht fehlt, daher wurde die Traglast nicht geprüft.",
+        "438 von 438 Bahnstützpunkten sind mit UR10e und Hubachse innerhalb der Gelenkgrenzen erreichbar. Alle 432 Zwischenpunkte der geraden Bahnsegmente sind erreichbar. Kein Stützpunkt liegt nahe einer Singularität. Paketgewicht fehlt, daher wurde die Traglast nicht geprüft.",
     });
   });
 
@@ -268,11 +268,7 @@ describe("bundled UR10e cell kinematics", () => {
     });
     const materialization = materialize(project);
 
-    expect(
-      createBundledCellKinematics(project, materialization, (pose) =>
-        robotPoseToViewerPose(pose, project, materialization),
-      ),
-    ).toBeNull();
+    expect(createBundledCellKinematics(project, materialization)).toBeNull();
     expect(materialization.cellKinematics).toBeNull();
     expect(
       describeCellKinematics(materialization.cellKinematics, translateDe),
@@ -284,15 +280,6 @@ describe("bundled UR10e cell kinematics", () => {
     });
   });
 });
-
-const REFERENCE_LAYER_LIFTS = [
-  { layerId: "layer-1", liftMm: 0 },
-  { layerId: "layer-2", liftMm: 0 },
-  { layerId: "layer-3", liftMm: 0 },
-  { layerId: "layer-4", liftMm: 0 },
-  { layerId: "layer-5", liftMm: 0 },
-  { layerId: "layer-6", liftMm: 170 },
-];
 
 describe("background UR10e kinematics", () => {
   function cycleState(weightKg: number | null, pickSource?: string) {

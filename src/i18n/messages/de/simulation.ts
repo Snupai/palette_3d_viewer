@@ -25,8 +25,6 @@ export const simulationDe = {
   // Lift
   "simulation.lift.title": "Hub (Ewellix)",
   "simulation.lift.position": "Hubposition Ewellix",
-  "simulation.lift.pending":
-    "UR10e-Kinematik wird geprüft; Arm und Hub folgen, sobald sie fertig ist.",
   "simulation.lift.automatic":
     "Der Hub folgt während der Simulation der UR10e-Kinematik.",
   // Timing
@@ -69,4 +67,6 @@ export const simulationDe = {
   "simulation.phase.placeSlide": "Schräg in Ablage fahren",
   "simulation.phase.placeDwell": "Verweilen Ablage",
   "simulation.phase.betweenCycleDwell": "Verweilen zwischen Zyklen",
+  "simulation.phase.homeMove": "Grundstellung anfahren",
+  "simulation.phase.liftMove": "Hubachse fahren",
 } as const;

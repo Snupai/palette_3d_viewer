@@ -34,7 +34,18 @@ export type RobotTimelineSegmentKind =
   | RobotMotionSegmentKind
   | "pick-dwell"
   | "place-dwell"
-  | "between-cycle-dwell";
+  | "between-cycle-dwell"
+  /** Taught joint position (home, pallet change) of a controller program. */
+  | "home-move"
+  /** Lift axis travel while the arm holds its posture. */
+  | "lift-move";
+
+/**
+ * How a segment moves: `linear` is a straight TCP line (`movel`), `joint` an
+ * interpolation in joint space (`movej`), `lift` a lift-axis travel with the
+ * arm at rest. Segments of the generic route are all `linear`.
+ */
+export type RobotTimelineMotion = "linear" | "joint" | "lift" | "dwell";
 
 export type RobotTimelineSegment = {
   id: string;
@@ -47,6 +58,10 @@ export type RobotTimelineSegment = {
   durationMs: number;
   fromPose: RobotPose;
   toPose: RobotPose;
+  /** Absent on generic routes, which move linearly. */
+  motion?: RobotTimelineMotion;
+  /** Lift heights at the segment ends, for routes that plan the lift. */
+  liftMm?: { from: number; to: number };
 };
 
 export type RobotTimelineCycleWindow = {
@@ -352,4 +367,122 @@ export function previousRobotTimelineBoundary(
     if (boundary < clamped) return boundary;
   }
   return 0;
+}
+
+/** One move of an explicit (controller program) route. */
+export type RobotTimelineMove = {
+  cycleIndex: number;
+  kind: RobotTimelineSegmentKind;
+  motion: RobotTimelineMotion;
+  fromPose: RobotPose;
+  toPose: RobotPose;
+  liftMm: { from: number; to: number };
+  /** Programmed TCP speed of a linear move; the config speed otherwise. */
+  speedMmPerSec?: number;
+};
+
+/** Lift-axis speed and settle time for `lift` moves. */
+export type RobotTimelineLiftConfig = {
+  speedMmPerSec: number;
+  settleMs: number;
+};
+
+/**
+ * Timeline of an explicit move list in execution order. Dwell moves take the
+ * config's pick/place dwell; a cycle's package is attached at the end of its
+ * pick dwell and placed when its `place-slide` ends.
+ */
+export function createRobotTimelineFromMoves(
+  cycles: readonly RobotCycle[],
+  moves: readonly RobotTimelineMove[],
+  configInput: Partial<RobotTimelineConfig> = {},
+  lift: RobotTimelineLiftConfig = { speedMmPerSec: 50, settleMs: 1_000 },
+): RobotTimeline {
+  const { config, diagnostics } = validatedConfig(configInput);
+  const segments: RobotTimelineSegment[] = [];
+  const windows = new Map<
+    number,
+    {
+      startMs: number;
+      pickupMs: number | null;
+      placeMs: number | null;
+      endMs: number;
+    }
+  >();
+  let cursorMs = 0;
+  const valid = !diagnostics.some(({ severity }) => severity === "error");
+  for (const move of valid ? moves : []) {
+    const cycle = cycles[move.cycleIndex];
+    if (!cycle) continue;
+    let durationMs: number;
+    if (move.motion === "dwell") {
+      durationMs =
+        move.kind === "pick-dwell"
+          ? config.pickDwellMs
+          : move.kind === "place-dwell"
+            ? config.placeDwellMs
+            : config.betweenCycleDwellMs;
+    } else if (move.motion === "lift") {
+      durationMs =
+        (Math.abs(move.liftMm.to - move.liftMm.from) / lift.speedMmPerSec) *
+          1_000 +
+        lift.settleMs;
+    } else {
+      durationMs = movementDurationMs(move.fromPose, move.toPose, {
+        ...config,
+        linearSpeedMmPerSec: move.speedMmPerSec ?? config.linearSpeedMmPerSec,
+      });
+    }
+    const window = windows.get(move.cycleIndex) ?? {
+      startMs: cursorMs,
+      pickupMs: null,
+      placeMs: null,
+      endMs: cursorMs,
+    };
+    windows.set(move.cycleIndex, window);
+    if (Number.isFinite(durationMs) && durationMs > 0) {
+      segments.push({
+        id: `${cycle.id}:${move.kind}:${segments.length}`,
+        index: segments.length,
+        kind: move.kind,
+        cycleId: cycle.id,
+        cycleIndex: move.cycleIndex,
+        startMs: cursorMs,
+        endMs: cursorMs + durationMs,
+        durationMs,
+        fromPose: move.fromPose,
+        toPose: move.toPose,
+        motion: move.motion,
+        liftMm: { ...move.liftMm },
+      });
+      cursorMs += durationMs;
+    }
+    if (move.kind === "pick-dwell") window.pickupMs = cursorMs;
+    if (move.kind === "place-slide") window.placeMs = cursorMs;
+    window.endMs = cursorMs;
+  }
+  const cycleWindows: RobotTimelineCycleWindow[] = [...windows.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([cycleIndex, window]) => ({
+      cycleId: cycles[cycleIndex]!.id,
+      cycleIndex,
+      startMs: window.startMs,
+      pickupMs: window.pickupMs ?? window.startMs,
+      placeMs: window.placeMs ?? window.endMs,
+      endMs: window.endMs,
+    }));
+  const boundariesMs = [0, ...segments.map(({ endMs }) => endMs)].filter(
+    (value, index, values) => index === 0 || value !== values[index - 1],
+  );
+  return {
+    kind: "robot-timeline",
+    cycles,
+    config,
+    segments,
+    cycleWindows,
+    boundariesMs,
+    durationMs: cursorMs,
+    diagnostics,
+    valid,
+  };
 }

@@ -182,8 +182,9 @@ describe("SimulationWorkspace robot cell integration", () => {
       />,
     );
 
-    // Cursor 0 is the first pick on the belt (TCP at 765.8 + 250 mm package);
-    // the first layer runs with the lift at the bottom.
+    // Cursor 0 is the program start at the taught home `Gst_Schmalz_nah`
+    // (controller joints 124.3/−85.0/103.9/71.2/90.1/169.4°, joint 6 −90° for
+    // the gripper mount; the cell pose drops the 0.2° tool tilt), lift at 0.
     const props = latestViewerProps();
     expect(props.equipment?.robot).toBeNull();
     expect(props.liftCarriageMm).toBe(0);
@@ -191,9 +192,7 @@ describe("SimulationWorkspace robot cell integration", () => {
       props.robotJoints!.map(
         (angle) => Math.round(((angle * 180) / Math.PI) * 1e6) / 1e6,
       ),
-    ).toEqual([
-      168.359393, -100.2293, 126.481645, -116.252346, -90, -56.640607,
-    ]);
+    ).toEqual([124.23279, -85.047771, 103.973094, 71.074677, 90, 79.326403]);
     expect(
       screen.getByRole<HTMLInputElement>("slider", {
         name: "Hubposition Ewellix",
@@ -205,10 +204,10 @@ describe("SimulationWorkspace robot cell integration", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("erreichbar")).toBeTruthy();
-    expect(screen.getByText("168,4°")).toBeTruthy();
+    expect(screen.getByText("124,2°")).toBeTruthy();
   });
 
-  it("leaves the arm unposed while the kinematics for these cycles are pending", () => {
+  it("poses the arm from the program route while the check is still pending", () => {
     const project = kinematicProject();
     const cycles = materializeRobotWorkspaceCycles(
       project,
@@ -220,34 +219,17 @@ describe("SimulationWorkspace robot cell integration", () => {
       null,
     );
 
-    const { rerender } = render(
+    render(
       <SimulationWorkspace
         project={project}
         materialization={pending}
         previewData={previewData()}
       />,
     );
-    expect(latestViewerProps().robotJoints).toBeNull();
+    expect(pending.cellKinematicsStatus).toBe("pending");
     expect(latestViewerProps().liftCarriageMm).toBe(0);
-    expect(
-      screen.getByTestId("simulation-kinematics-pending").textContent,
-    ).toBe(
-      "UR10e-Kinematik wird geprüft; Arm und Hub folgen, sobald sie fertig ist.",
-    );
-
-    rerender(
-      <SimulationWorkspace
-        project={project}
-        materialization={materializeRobotWorkspace(
-          project,
-          createInitialRobotWorkspaceSettings(project),
-        )}
-        previewData={previewData()}
-      />,
-    );
-    expect(screen.queryByTestId("simulation-kinematics-pending")).toBeNull();
     expect(latestViewerProps().robotJoints![0]).toBeCloseTo(
-      (168.359393 * Math.PI) / 180,
+      (124.23279 * Math.PI) / 180,
       6,
     );
   });
