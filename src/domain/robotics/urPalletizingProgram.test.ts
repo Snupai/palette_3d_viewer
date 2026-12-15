@@ -3,6 +3,8 @@ import {
   UR_PALETTE_TEST_PROGRAM,
   createRobotTimelineFromMoves,
   createUrProgramRoute,
+  urControllerToCellJoints,
+  urJointsToCellPose,
   multiplyTransforms,
   poseUrProgramSegment,
   ur10eForwardKinematics,
@@ -264,6 +266,30 @@ describe("program timeline and arm posture", () => {
         endMs: 6_800,
       },
     ]);
+  });
+
+  it("ends a joint move on a taught home at its exact joints", () => {
+    const home = urControllerToCellJoints(
+      UR_PALETTE_TEST_PROGRAM.homes.nearMulti,
+    );
+    // Gst_Schm_nah_Mu has wrist 3 at −16.1°; start almost a full turn away,
+    // as after a 90° double grip. The nearest turn would end at +343.9°.
+    const from = [...home.slice(0, 5), home[5] + 5.5] as unknown as typeof home;
+    const arm = poseUrProgramSegment(
+      {
+        motion: "joint",
+        fromPose: { frame: "pallet", ...urJointsToCellPose(from as never, 0) },
+        toPose: {
+          frame: "pallet",
+          ...urJointsToCellPose(UR_PALETTE_TEST_PROGRAM.homes.nearMulti, 0),
+        },
+        liftMm: { from: 0, to: 0 },
+        fromJoints: from,
+        toJoints: home,
+      },
+      1,
+    )!;
+    expect(arm.joints).toEqual(home);
   });
 
   it("moves linearly on movel, blends joints on movej and holds them on lift moves", () => {

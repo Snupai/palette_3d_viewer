@@ -182,9 +182,8 @@ describe("SimulationWorkspace robot cell integration", () => {
       />,
     );
 
-    // Cursor 0 is the program start at the taught home `Gst_Schmalz_nah`
-    // (controller joints 124.3/−85.0/103.9/71.2/90.1/169.4°, joint 6 −90° for
-    // the gripper mount; the cell pose drops the 0.2° tool tilt), lift at 0.
+    // Cursor 0 is the program start at the taught home `Gst_Schmalz_nah`:
+    // its controller joints, joint 6 −90° for the gripper mount; lift at 0.
     const props = latestViewerProps();
     expect(props.equipment?.robot).toBeNull();
     expect(props.liftCarriageMm).toBe(0);
@@ -192,7 +191,9 @@ describe("SimulationWorkspace robot cell integration", () => {
       props.robotJoints!.map(
         (angle) => Math.round(((angle * 180) / Math.PI) * 1e6) / 1e6,
       ),
-    ).toEqual([124.23279, -85.047771, 103.973094, 71.074677, 90, 79.326403]);
+    ).toEqual([
+      124.272232, -84.996613, 103.930389, 71.180908, 90.079595, 79.365988,
+    ]);
     expect(
       screen.getByRole<HTMLInputElement>("slider", {
         name: "Hubposition Ewellix",
@@ -204,7 +205,7 @@ describe("SimulationWorkspace robot cell integration", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("erreichbar")).toBeTruthy();
-    expect(screen.getByText("124,2°")).toBeTruthy();
+    expect(screen.getByText("124,3°")).toBeTruthy();
   });
 
   it("poses the arm from the program route while the check is still pending", () => {
@@ -229,7 +230,7 @@ describe("SimulationWorkspace robot cell integration", () => {
     expect(pending.cellKinematicsStatus).toBe("pending");
     expect(latestViewerProps().liftCarriageMm).toBe(0);
     expect(latestViewerProps().robotJoints![0]).toBeCloseTo(
-      (124.23279 * Math.PI) / 180,
+      (124.272232 * Math.PI) / 180,
       6,
     );
   });

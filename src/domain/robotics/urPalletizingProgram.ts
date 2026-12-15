@@ -788,14 +788,14 @@ export type UrProgramArmPose = {
 /**
  * Arm posture during a program timeline segment, as the controller moves it:
  * `movel` and dwells solve the IK on the straight TCP line, `movej` blends the
- * joints of both ends (the end unwrapped next to the start, as the controller
- * takes the nearest solution), and a lift move keeps the joints while the
- * base travels. Null when an end of the move has no IK solution.
+ * joints of both ends (taught joints as they are; an IK end unwrapped next
+ * to the start, as the controller takes the nearest solution), and a lift
+ * move keeps the joints while the base travels. Null when an end of the move has no IK solution.
  */
 export function poseUrProgramSegment(
   segment: Pick<
     RobotTimelineSegment,
-    "motion" | "fromPose" | "toPose" | "liftMm"
+    "motion" | "fromPose" | "toPose" | "liftMm" | "fromJoints" | "toJoints"
   >,
   progress: number,
   installation: Ur10eCellInstallation = UR_PALETTE_TEST_INSTALLATION,
@@ -831,18 +831,22 @@ export function poseUrProgramSegment(
     installation,
   );
   if (start.status !== "solved") return null;
+  // Taught positions (homes) keep the controller's exact joints.
+  const startJoints = segment.fromJoints ?? start.joints;
   if (segment.motion === "lift") {
     return {
       liftMm,
-      joints: start.joints,
-      tcpPose: ur10eCellPoseFromJoints(start.joints, liftMm, installation),
+      joints: startJoints,
+      tcpPose: ur10eCellPoseFromJoints(startJoints, liftMm, installation),
       solution: start,
     };
   }
   const end = solveUr10eCellPoseAtLift(segment.toPose, lift.to, installation);
   if (end.status !== "solved") return null;
-  const endJoints = unwrapJointsNear(end.joints, start.joints) ?? end.joints;
-  const joints = start.joints.map(
+  // A taught target is a joint position; only IK ends take the nearest turn.
+  const endJoints =
+    segment.toJoints ?? unwrapJointsNear(end.joints, startJoints) ?? end.joints;
+  const joints = startJoints.map(
     (angle, index) => angle + (endJoints[index]! - angle) * t,
   ) as unknown as Ur10eJoints;
   return {

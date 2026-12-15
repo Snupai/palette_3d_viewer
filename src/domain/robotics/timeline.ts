@@ -13,6 +13,7 @@ import type {
   RobotDiagnostic,
   RobotPose,
 } from "~/domain/robotics/types";
+import type { Ur10eJoints } from "~/domain/robotics/ur10eKinematics";
 
 export type RobotTimelineConfig = {
   linearSpeedMmPerSec: number;
@@ -62,6 +63,9 @@ export type RobotTimelineSegment = {
   motion?: RobotTimelineMotion;
   /** Lift heights at the segment ends, for routes that plan the lift. */
   liftMm?: { from: number; to: number };
+  /** Taught joint positions at the segment ends, where the program has them. */
+  fromJoints?: Ur10eJoints;
+  toJoints?: Ur10eJoints;
 };
 
 export type RobotTimelineCycleWindow = {
@@ -379,6 +383,8 @@ export type RobotTimelineMove = {
   liftMm: { from: number; to: number };
   /** Programmed TCP speed of a linear move; the config speed otherwise. */
   speedMmPerSec?: number;
+  fromJoints?: Ur10eJoints;
+  toJoints?: Ur10eJoints;
 };
 
 /** Lift-axis speed and settle time for `lift` moves. */
@@ -454,6 +460,8 @@ export function createRobotTimelineFromMoves(
         toPose: move.toPose,
         motion: move.motion,
         liftMm: { ...move.liftMm },
+        ...(move.fromJoints ? { fromJoints: move.fromJoints } : {}),
+        ...(move.toJoints ? { toJoints: move.toJoints } : {}),
       });
       cursorMs += durationMs;
     }

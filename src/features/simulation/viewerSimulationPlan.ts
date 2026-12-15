@@ -299,6 +299,8 @@ export function programSimulationPlan(
       ...(move.speedMmPerSec !== undefined
         ? { speedMmPerSec: move.speedMmPerSec }
         : {}),
+      ...(move.from.joints ? { fromJoints: move.from.joints } : {}),
+      ...(move.to.joints ? { toJoints: move.to.joints } : {}),
     }),
   );
   return { cycles, moves };
