@@ -173,6 +173,19 @@ describe("program route", () => {
     ]);
   });
 
+  it("carries the joints from move to move like the controller", () => {
+    // A 180° single place: the return to the taught home must start at the
+    // joints the place left, not at an IK solution near the home posture.
+    const { moves } = route([
+      cycleInput("c1", 1, { rotation: 180 }),
+      cycleInput("c2", 1),
+    ]);
+    for (let index = 1; index < moves.length; index += 1) {
+      expect(moves[index]!.from.joints).toEqual(moves[index - 1]!.to.joints);
+    }
+    expect(moves.every(({ to }) => to.joints !== undefined)).toBe(true);
+  });
+
   it("turns multi-package grips by 90° and lifts the layer before its first grip", () => {
     const { moves, layerLifts } = route([
       cycleInput("c1", 2),

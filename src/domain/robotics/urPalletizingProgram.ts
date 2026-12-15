@@ -733,18 +733,60 @@ export function createUrProgramRoute(
       physicalLayerId: cycle.physicalLayerId,
       packageCount: cycle.grip.count,
     })),
-    moves: moves.filter(
-      (move) =>
-        move.motion === "dwell" ||
-        move.from.liftMm !== move.to.liftMm ||
-        move.from.pose.yawDeg !== move.to.pose.yawDeg ||
-        move.from.pose.positionMm.x !== move.to.pose.positionMm.x ||
-        move.from.pose.positionMm.y !== move.to.pose.positionMm.y ||
-        move.from.pose.positionMm.z !== move.to.pose.positionMm.z,
+    moves: chainJoints(
+      moves.filter(
+        (move) =>
+          move.motion === "dwell" ||
+          move.from.liftMm !== move.to.liftMm ||
+          move.from.pose.yawDeg !== move.to.pose.yawDeg ||
+          move.from.pose.positionMm.x !== move.to.pose.positionMm.x ||
+          move.from.pose.positionMm.y !== move.to.pose.positionMm.y ||
+          move.from.pose.positionMm.z !== move.to.pose.positionMm.z,
+      ),
+      installation,
     ),
     cyclePoses,
     layerLifts,
   };
+}
+
+/**
+ * Joint angles along the route as the controller carries them: every move
+ * starts at the previous move's end joints, a taught position ends at its
+ * taught joints, and any other end takes the IK solution on the turn nearest
+ * the start (the controller moves from its actual joints). Unreachable ends
+ * stay without joints.
+ */
+function chainJoints(
+  moves: readonly UrProgramMove[],
+  installation: Ur10eCellInstallation,
+): UrProgramMove[] {
+  let previous: Ur10eJoints | undefined;
+  return moves.map((move) => {
+    const fromJoints = previous ?? move.from.joints;
+    let toJoints = move.to.joints;
+    if (move.motion === "dwell" || move.motion === "lift") {
+      toJoints = move.to.joints ?? fromJoints;
+    } else if (!toJoints) {
+      const solution = solveUr10eCellPoseAtLift(
+        move.to.pose,
+        move.to.liftMm,
+        installation,
+      );
+      toJoints =
+        solution.status === "solved"
+          ? fromJoints
+            ? (unwrapJointsNear(solution.joints, fromJoints) ?? solution.joints)
+            : solution.joints
+          : undefined;
+    }
+    previous = toJoints;
+    return {
+      ...move,
+      from: { ...move.from, ...(fromJoints ? { joints: fromJoints } : {}) },
+      to: { ...move.to, ...(toJoints ? { joints: toJoints } : {}) },
+    };
+  });
 }
 
 /**
@@ -811,7 +853,10 @@ export function poseUrProgramSegment(
     if (solution.status === "solved") {
       return {
         liftMm,
-        joints: solution.joints,
+        joints: segment.fromJoints
+          ? (unwrapJointsNear(solution.joints, segment.fromJoints) ??
+            solution.joints)
+          : solution.joints,
         tcpPose: {
           positionMm: { ...target.positionMm },
           yawDeg: target.yawDeg,
