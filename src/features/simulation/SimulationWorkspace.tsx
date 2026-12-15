@@ -14,12 +14,14 @@ import {
 import type { PalletData } from "~/domain/palletTypes";
 import type { Project } from "~/domain/project/projectSchema";
 import {
+  UR_PALETTE_TEST_INSTALLATION,
+  UR_PALETTE_TEST_PROGRAM,
   createRobotTimeline,
+  createRobotTimelineFromMoves,
+  poseUrProgramSegment,
   seekRobotTimeline,
-  blendUr10eCellPoses,
   solveUr10eCellPoseAtLift,
   stationPointToPallet,
-  ur10eSegmentLiftMm,
   type RobotCycleMaterialization,
   type RobotTimelineConfig,
   type Ur10eCellSolution,
@@ -35,7 +37,9 @@ import {
   type PlaybackDirection,
 } from "~/features/simulation/simulationPlayback";
 import {
+  createBundledCellProgramRoute,
   createViewerSimulationCycles,
+  programSimulationPlan,
   timelinePoseToViewerPose,
 } from "~/features/simulation/viewerSimulationPlan";
 
@@ -129,19 +133,29 @@ export function SimulationWorkspace({
       ),
     [materialization, project, sceneCalibration],
   );
+  // In the calibrated cell the robot replays the waypoints of the cell's
+  // controller program (`Palette_test`), lift moves included.
+  const programPlan = useMemo(() => {
+    if (!sceneCalibration) return null;
+    const route = createBundledCellProgramRoute(
+      project,
+      materialization,
+      sceneCalibration,
+    );
+    return route ? programSimulationPlan(route, viewerCycles) : null;
+  }, [materialization, project, sceneCalibration, viewerCycles]);
   const timeline = useMemo(
-    () => createRobotTimeline(viewerCycles, config),
-    [config, viewerCycles],
+    () =>
+      programPlan
+        ? createRobotTimelineFromMoves(
+            programPlan.cycles,
+            programPlan.moves,
+            config,
+            UR_PALETTE_TEST_PROGRAM.lift,
+          )
+        : createRobotTimeline(viewerCycles, config),
+    [config, programPlan, viewerCycles],
   );
-  // The lift starts at the bottom and rises layer by layer (one height per
-  // layer): the heights the UR10e check planned for exactly these cycles.
-  // While that check still runs in the background the arm is not posed.
-  const layerLifts = sceneCalibration
-    ? (materialization.cellLayerLifts ?? null)
-    : null;
-  const kinematicsPending =
-    sceneCalibration !== null &&
-    materialization.cellKinematicsStatus === "pending";
   const [cursorMs, setCursorMs] = useState(0);
   const [direction, setDirection] = useState<PlaybackDirection>("forward");
   const [speed, setSpeed] = useState(1);
@@ -195,58 +209,33 @@ export function SimulationWorkspace({
   const cycle = sample
     ? (timeline.cycles[sample.segment.cycleIndex] ?? null)
     : null;
+  // The arm and the lift come straight from the UR10e kinematics of the
+  // program move: straight TCP lines for movel, joint blends for movej.
+  const shownArm =
+    programPlan && sample
+      ? poseUrProgramSegment(sample.segment, sample.segmentProgress)
+      : null;
+  // Without a posable arm (an end out of reach), still report why.
+  const armSolution =
+    shownArm?.solution ??
+    (programPlan && sample
+      ? solveUr10eCellPoseAtLift(
+          sample.pose,
+          (sample.segment.liftMm?.from ?? 0) +
+            ((sample.segment.liftMm?.to ?? 0) -
+              (sample.segment.liftMm?.from ?? 0)) *
+              sample.segmentProgress,
+          UR_PALETTE_TEST_INSTALLATION,
+        )
+      : null);
   const simulationFrame = createSimulationFrame(
     timeline,
     cursorMs,
-    { cycles: viewerCycles, stack: materialization.stack },
+    { cycles: timeline.cycles, stack: materialization.stack },
     timelinePoseToViewerPose,
     sceneCalibration?.palletPose,
+    shownArm?.tcpPose ?? null,
   );
-  // In the calibrated cell the animated TCP pose is in the cell frame, so the
-  // arm and the lift come straight from the UR10e inverse kinematics.
-  const frameLiftMm =
-    layerLifts && sample
-      ? ur10eSegmentLiftMm(
-          layerLifts,
-          timeline.cycles,
-          sample.segment.cycleIndex,
-          sample.segment.kind,
-          sample.segmentProgress,
-        )
-      : null;
-  const armSolution =
-    sceneCalibration && simulationFrame.tcpPose && frameLiftMm !== null
-      ? solveUr10eCellPoseAtLift(simulationFrame.tcpPose, frameLiftMm)
-      : null;
-  const solvedArm = armSolution?.status === "solved" ? armSolution : null;
-  // Frames between two solvable waypoints whose straight TCP line leaves the
-  // workspace blend in joint space (the checks report such moves).
-  const blendedArm =
-    armSolution && !solvedArm && sample
-      ? blendUr10eCellPoses(
-          sample.segment.fromPose,
-          sample.segment.toPose,
-          sample.segmentProgress,
-          undefined,
-          {
-            fromMm: ur10eSegmentLiftMm(
-              layerLifts ?? [],
-              timeline.cycles,
-              sample.segment.cycleIndex,
-              sample.segment.kind,
-              0,
-            ),
-            toMm: ur10eSegmentLiftMm(
-              layerLifts ?? [],
-              timeline.cycles,
-              sample.segment.cycleIndex,
-              sample.segment.kind,
-              1,
-            ),
-          },
-        )
-      : null;
-  const shownArm = solvedArm ?? blendedArm;
   const viewerLiftMm = shownArm ? shownArm.liftMm : liftCarriageMm;
 
   const equipment = useMemo<ViewerEquipmentConfig>(() => {
@@ -571,15 +560,7 @@ export function SimulationWorkspace({
                 }
                 className="accent-brand"
               />
-              {kinematicsPending ? (
-                <p
-                  role="status"
-                  className="text-muted text-micro mt-1"
-                  data-testid="simulation-kinematics-pending"
-                >
-                  {t("simulation.lift.pending")}
-                </p>
-              ) : shownArm ? (
+              {shownArm ? (
                 <p className="text-muted text-micro mt-1">
                   {t("simulation.lift.automatic")}
                 </p>

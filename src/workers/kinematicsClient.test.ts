@@ -42,6 +42,14 @@ class FakeTransport implements KinematicsWorkerTransport {
   }
 }
 
+const EMPTY_ROUTE = {
+  programId: "Palette_test",
+  cycles: [],
+  moves: [],
+  cyclePoses: [],
+  layerLifts: [],
+};
+
 const outcome = (cycleCount: number): CellKinematicsOutcome => ({
   summary: {
     robot: "UR10e",
@@ -84,8 +92,8 @@ describe("CellKinematicsClient", () => {
   it("replaces the running check and ignores the replaced run's late result", async () => {
     const transport = new FakeTransport();
     const client = clientWith(transport);
-    const first = client.run({ cycles: [], packageWeightKg: 5 });
-    const second = client.run({ cycles: [], packageWeightKg: 6 });
+    const first = client.run({ route: EMPTY_ROUTE, packageWeightKg: 5 });
+    const second = client.run({ route: EMPTY_ROUTE, packageWeightKg: 6 });
 
     await expect(first.result).rejects.toEqual(
       new KinematicsRunCancelledError("run-1", "replaced"),
@@ -93,8 +101,8 @@ describe("CellKinematicsClient", () => {
     expect(transport.cancelled).toEqual(["run-1"]);
     expect(transport.started.map(({ runId, input }) => [runId, input])).toEqual(
       [
-        ["run-1", { cycles: [], packageWeightKg: 5 }],
-        ["run-2", { cycles: [], packageWeightKg: 6 }],
+        ["run-1", { route: EMPTY_ROUTE, packageWeightKg: 5 }],
+        ["run-2", { route: EMPTY_ROUTE, packageWeightKg: 6 }],
       ],
     );
 
@@ -108,7 +116,7 @@ describe("CellKinematicsClient", () => {
   it("rejects with the worker's error and settles disposed runs", async () => {
     const transport = new FakeTransport();
     const client = clientWith(transport);
-    const failing = client.run({ cycles: [], packageWeightKg: null });
+    const failing = client.run({ route: EMPTY_ROUTE, packageWeightKg: null });
     transport.emit({
       protocolVersion: KINEMATICS_WORKER_PROTOCOL_VERSION,
       type: "error",
@@ -119,7 +127,7 @@ describe("CellKinematicsClient", () => {
     expect(error).toBeInstanceOf(KinematicsWorkerError);
     expect((error as Error).message).toBe("IK diverged");
 
-    const pending = client.run({ cycles: [], packageWeightKg: null });
+    const pending = client.run({ route: EMPTY_ROUTE, packageWeightKg: null });
     client.dispose();
     await expect(pending.result).rejects.toEqual(
       new KinematicsRunCancelledError("run-2", "disposed"),
@@ -133,7 +141,8 @@ describe("CellKinematicsClient", () => {
     const client = clientWith(
       new ResilientKinematicsTransport(primary, () => fallback),
     );
-    const result = await client.run({ cycles: [], packageWeightKg: 5 }).result;
+    const result = await client.run({ route: EMPTY_ROUTE, packageWeightKg: 5 })
+      .result;
 
     expect(primary.disposed).toBe(true);
     expect(result.layerLifts).toEqual([]);
@@ -147,7 +156,7 @@ describe("CellKinematicsClient", () => {
     const client = clientWith(
       new ResilientKinematicsTransport(primary, () => fallback),
     );
-    const handle = client.run({ cycles: [], packageWeightKg: 5 });
+    const handle = client.run({ route: EMPTY_ROUTE, packageWeightKg: 5 });
     primary.emit({
       protocolVersion: KINEMATICS_WORKER_PROTOCOL_VERSION,
       type: "error",

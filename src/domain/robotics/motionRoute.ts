@@ -20,7 +20,14 @@ export type RobotMotionWaypointName =
   | "transfer"
   | "place-approach-above"
   | "place-approach"
-  | "place";
+  | "place"
+  // Waypoints of a controller program (`urPalletizingProgram`).
+  | "home"
+  | "pallet-change"
+  | "pick-retract"
+  | "intermediate"
+  | "over-pallet"
+  | "place-retract";
 
 export type RobotMotionWaypoint = {
   name: RobotMotionWaypointName;

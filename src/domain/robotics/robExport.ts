@@ -333,6 +333,33 @@ function gripForCycle(
   };
 }
 
+/**
+ * The `.rob` coordinate line of a cycle as the default export writes it
+ * (identity signs, rounded half away from zero, dx/dy from the cycle). The
+ * controller program reads exactly these values, so the cell simulation
+ * replays them.
+ */
+export function robGripForCycle(
+  cycle: RobotCycle,
+  inputDirection: 0 | 1,
+): Grip {
+  return gripForCycle(
+    cycle,
+    { mode: "round-half-away-from-zero" },
+    {
+      id: "identity",
+      xSign: 1,
+      ySign: 1,
+      yawSign: 1,
+      yawOffsetDeg: 0,
+      provenance: { status: "repository-behavior", source: "default export" },
+    },
+    { mode: "from-cycle-or-zero" },
+    inputDirection,
+    [],
+  );
+}
+
 function gripFingerprint(grips: readonly Grip[]): string {
   return JSON.stringify(
     grips.map(

@@ -131,6 +131,8 @@ export function createSimulationFrame(
     pose: RobotCycleMaterialization["cycles"][number]["pickPose"],
   ) => ViewerScenePose,
   palletPose: ViewerScenePose = IDENTITY_VIEWER_POSE,
+  /** TCP pose of the posed arm, for moves that are not straight TCP lines. */
+  tcpPoseOverride: ViewerScenePose | null = null,
 ): SimulationFrame {
   const timeMs = clampTimelineCursor(timeline, requestedTimeMs);
   const sample = seekRobotTimeline(timeline, timeMs, "forward");
@@ -170,7 +172,8 @@ export function createSimulationFrame(
       : [];
   const feedSet = new Set(feedPlacementIds);
   const attachedSet = new Set(attachedPlacementIds);
-  const currentTcpPose = sample ? toViewerPose(sample.pose) : null;
+  const currentTcpPose =
+    tcpPoseOverride ?? (sample ? toViewerPose(sample.pose) : null);
   const finalTcpPose = activeCycle ? toViewerPose(activeCycle.placePose) : null;
   const feedTcpPose = activeCycle ? toViewerPose(activeCycle.pickPose) : null;
   const packages: ViewerSimulationPackage[] = [];
@@ -250,5 +253,9 @@ export function timelinePhaseLabel(
       return t("simulation.phase.placeDwell");
     case "between-cycle-dwell":
       return t("simulation.phase.betweenCycleDwell");
+    case "home-move":
+      return t("simulation.phase.homeMove");
+    case "lift-move":
+      return t("simulation.phase.liftMove");
   }
 }

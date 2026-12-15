@@ -1,20 +1,18 @@
 import { BUNDLED_ROBOT_CELL_SIMULATION_CALIBRATION } from "~/components/rob-viewer/bundledRobotCell";
-import type { ViewerScenePose } from "~/components/rob-viewer/viewerTypes";
 import type { Project } from "~/domain/project/projectSchema";
 import {
-  BUNDLED_UR10E_CELL,
-  validateUr10eCellKinematics,
+  UR_PALETTE_TEST_INSTALLATION,
+  validateUrProgramRoute,
   type CellKinematicsStatus,
-  type RobotCycle,
   type RobotCycleMaterialization,
   type RobotDiagnostic,
-  type RobotPose,
   type Ur10eCellKinematicsResult,
   type Ur10eCellKinematicsSummary,
   type Ur10eLayerLift,
+  type UrProgramRoute,
 } from "~/domain/robotics";
 import type { Translate } from "~/i18n";
-import { createViewerSimulationCycles } from "~/features/simulation/viewerSimulationPlan";
+import { createBundledCellProgramRoute } from "~/features/simulation/viewerSimulationPlan";
 
 /** Only guided projects run in the bundled UR10e lift cell (see SimulationWorkspace). */
 export function usesBundledUr10eCell(
@@ -24,14 +22,13 @@ export function usesBundledUr10eCell(
 }
 
 /**
- * Everything the UR10e check depends on: the cycles mapped into the
- * calibrated cell frame exactly as the viewer animates them, and the package
- * weight. `key` identifies that input; text that does not move the robot
- * (pickup provenance) is left out, so editing it never re-runs the check.
+ * Everything the UR10e check depends on: the cell's controller program route
+ * for the plan (the waypoints the simulation animates) and the package
+ * weight. `key` identifies that input.
  */
 export type CellKinematicsRequest = {
   key: string;
-  cycles: readonly RobotCycle[];
+  route: UrProgramRoute;
   packageWeightKg: number | null;
 };
 
@@ -47,10 +44,6 @@ export type CellKinematicsRun =
   | { key: string; status: "checked"; outcome: CellKinematicsOutcome }
   | { key: string; status: "failed"; message: string };
 
-function withoutProvenance(name: string, value: unknown): unknown {
-  return name === "provenance" ? undefined : value;
-}
-
 /**
  * The check request for the bundled cell, or null when the plan does not run
  * there (imported plans) or has no cycles.
@@ -58,30 +51,30 @@ function withoutProvenance(name: string, value: unknown): unknown {
 export function createBundledCellKinematicsRequest(
   project: Project,
   materialization: RobotCycleMaterialization,
-  toViewerPose: (pose: RobotPose) => ViewerScenePose,
 ): CellKinematicsRequest | null {
   if (!usesBundledUr10eCell(project) || materialization.cycles.length === 0) {
     return null;
   }
-  const cycles = createViewerSimulationCycles(
-    materialization.cycles,
-    toViewerPose,
+  const route = createBundledCellProgramRoute(
+    project,
+    materialization,
     BUNDLED_ROBOT_CELL_SIMULATION_CALIBRATION,
-    project.package.dimensionsMm.height,
   );
+  if (!route) return null;
   const packageWeightKg = project.package.weightKg;
-  const key = JSON.stringify(
-    [BUNDLED_UR10E_CELL, packageWeightKg, cycles],
-    withoutProvenance,
-  );
-  return { key, cycles, packageWeightKg };
+  const key = JSON.stringify([
+    UR_PALETTE_TEST_INSTALLATION,
+    packageWeightKg,
+    route,
+  ]);
+  return { key, route, packageWeightKg };
 }
 
 /** Runs the check for a request (in the kinematics worker or synchronously). */
 export function runCellKinematics(
-  request: Pick<CellKinematicsRequest, "cycles" | "packageWeightKg">,
+  request: Pick<CellKinematicsRequest, "route" | "packageWeightKg">,
 ): CellKinematicsOutcome {
-  const result = validateUr10eCellKinematics(request.cycles, {
+  const result = validateUrProgramRoute(request.route, {
     packageWeightKg: request.packageWeightKg,
   });
   return {
@@ -92,22 +85,16 @@ export function runCellKinematics(
 }
 
 /**
- * Runs the UR10e checks for the cycles the simulation plays back: the
- * canonical cycles are mapped into the calibrated cell frame exactly as the
- * viewer does, so the checked poses are the animated ones.
+ * Runs the UR10e checks for the waypoints the simulation plays back: the
+ * route of the cell's controller program in the calibrated cell frame.
  */
 export function createBundledCellKinematics(
   project: Project,
   materialization: RobotCycleMaterialization,
-  toViewerPose: (pose: RobotPose) => ViewerScenePose,
 ): Ur10eCellKinematicsResult | null {
-  const request = createBundledCellKinematicsRequest(
-    project,
-    materialization,
-    toViewerPose,
-  );
+  const request = createBundledCellKinematicsRequest(project, materialization);
   return request
-    ? validateUr10eCellKinematics(request.cycles, {
+    ? validateUrProgramRoute(request.route, {
         packageWeightKg: request.packageWeightKg,
       })
     : null;

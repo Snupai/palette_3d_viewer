@@ -52,7 +52,7 @@ export function useCellKinematics(
     }
     clientRef.current ??= new CellKinematicsClient();
     const handle = clientRef.current.run({
-      cycles: current.cycles,
+      route: current.route,
       packageWeightKg: current.packageWeightKg,
     });
     const remember = (finished: CellKinematicsRun) => {

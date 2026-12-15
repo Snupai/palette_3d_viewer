@@ -26,8 +26,6 @@ export const simulationEn = {
   // Lift
   "simulation.lift.title": "Lift (Ewellix)",
   "simulation.lift.position": "Ewellix lift position",
-  "simulation.lift.pending":
-    "UR10e kinematics are being checked; arm and lift follow once done.",
   "simulation.lift.automatic":
     "During the simulation the lift follows the UR10e kinematics.",
   // Timing
@@ -70,4 +68,6 @@ export const simulationEn = {
   "simulation.phase.placeSlide": "Diagonal place move",
   "simulation.phase.placeDwell": "Place dwell",
   "simulation.phase.betweenCycleDwell": "Between-cycle dwell",
+  "simulation.phase.homeMove": "Move to home position",
+  "simulation.phase.liftMove": "Move lift axis",
 } as const satisfies Record<keyof typeof simulationDe, string>;

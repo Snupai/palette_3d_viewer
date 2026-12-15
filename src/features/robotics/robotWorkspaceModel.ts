@@ -312,9 +312,7 @@ export function robotWorkspaceKinematicsRequest(
   project: Project,
   materialization: RobotCycleMaterialization,
 ): CellKinematicsRequest | null {
-  return createBundledCellKinematicsRequest(project, materialization, (pose) =>
-    robotPoseToViewerPose(pose, project, materialization),
-  );
+  return createBundledCellKinematicsRequest(project, materialization);
 }
 
 export function materializeRobotWorkspace(

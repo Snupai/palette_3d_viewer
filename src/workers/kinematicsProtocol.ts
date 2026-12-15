@@ -10,7 +10,7 @@ export type KinematicsRunId = string;
 /** The check input; the request key stays on the main thread. */
 export type KinematicsWorkerInput = Pick<
   CellKinematicsRequest,
-  "cycles" | "packageWeightKg"
+  "route" | "packageWeightKg"
 >;
 
 /**

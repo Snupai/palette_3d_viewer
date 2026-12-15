@@ -250,6 +250,30 @@ export function ur10eFlangeTarget(
   );
 }
 
+/**
+ * TCP pose in the cell frame for joint angles at a lift position; the inverse
+ * of `ur10eFlangeTarget` for a tool pointing down.
+ */
+export function ur10eCellPoseFromJoints(
+  joints: Ur10eJoints,
+  liftMm: number,
+  installation: Ur10eCellInstallation = BUNDLED_UR10E_CELL,
+): Ur10eCellPose {
+  const flange = multiplyTransforms(
+    ur10eBaseTransform(installation, liftMm),
+    ur10eForwardKinematics(joints),
+  );
+  const yawRad = Math.atan2(flange[4]!, flange[0]!);
+  return {
+    positionMm: {
+      x: flange[3]! - installation.flangeOffsetXMm * Math.cos(yawRad),
+      y: flange[7]! - installation.flangeOffsetXMm * Math.sin(yawRad),
+      z: flange[11]! - installation.flangeToSuctionMm,
+    },
+    yawDeg: yawRad / DEG,
+  };
+}
+
 export function ur10eSingularities(
   margins: Ur10eSingularityMargins,
   limits: Ur10eCellInstallation["singularityLimits"],
@@ -536,30 +560,6 @@ export function ur10eCycleLiftMm(
   );
 }
 
-/**
- * Lift height during a simulated move of `cycles[cycleIndex]`. It is the
- * layer's planned height, except on the vertical retract from the previous
- * cycle's place (`cycle-retract`), where the lift travels linearly from the
- * previous cycle's height to this one.
- */
-export function ur10eSegmentLiftMm(
-  plan: readonly Ur10eLayerLift[],
-  cycles: readonly Pick<RobotCycle, "physicalLayerId">[],
-  cycleIndex: number,
-  segmentKind: string,
-  progress: number,
-  installation: Ur10eCellInstallation = BUNDLED_UR10E_CELL,
-): number {
-  const cycle = cycles[cycleIndex];
-  if (!cycle) return installation.liftTravelMm.min;
-  const target = ur10eCycleLiftMm(plan, cycle, installation);
-  const previous = cycles[cycleIndex - 1];
-  if (segmentKind !== "cycle-retract" || !previous) return target;
-  const start = ur10eCycleLiftMm(plan, previous, installation);
-  const t = clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
-  return start + (target - start) * t;
-}
-
 export type Ur10eWaypointResult = {
   cycleId: string;
   name: RobotMotionWaypoint["name"];
@@ -630,49 +630,67 @@ function round3(value: number): number {
   return Math.round(value * 1_000) / 1_000;
 }
 
+/** Waypoints of one cycle in execution order, each with its lift height. */
+export type Ur10eCheckLeg = {
+  cycleId: string;
+  layerId: string;
+  waypoints: readonly {
+    name: RobotMotionWaypoint["name"];
+    pose: Ur10eCellPose;
+    liftMm: number;
+  }[];
+  /**
+   * Per move between consecutive waypoints: true for a straight TCP line,
+   * whose interior is sampled; joint moves stay solvable between solvable ends.
+   */
+  linearMoves: readonly boolean[];
+};
+
+type Ur10eLegChecks = {
+  waypoints: Ur10eWaypointResult[];
+  diagnostics: RobotDiagnostic[];
+  configurationChangeCount: number;
+  pathSampleCount: number;
+  unsolvedPathSampleCount: number;
+};
+
 /**
- * UR10e checks for cycles whose poses are expressed in the cell frame: reach
- * (an IK solution exists at the layer's lift height from
- * `planUr10eLayerLifts`), joint limits, proximity to the shoulder/elbow/wrist
- * singularities, configuration changes between consecutive route waypoints,
- * and payload (gripper + packages).
+ * Reach, joint-limit, singularity and configuration checks of waypoint legs,
+ * plus the reachability of sampled points on their straight moves.
  */
-export function validateUr10eCellKinematics(
-  cycles: readonly RobotCycle[],
-  options: {
-    installation?: Ur10eCellInstallation;
-    packageWeightKg: number | null;
-    /** Solver for this run (shared with the lift plan); a fresh one by default. */
-    solver?: Ur10eCellSolver;
-  },
-): Ur10eCellKinematicsResult {
-  const installation =
-    options.installation ?? options.solver?.installation ?? BUNDLED_UR10E_CELL;
-  const solver = options.solver ?? createUr10eCellSolver(installation);
-  if (solver.installation !== installation) {
-    throw new Error("UR10e solver belongs to another installation.");
-  }
-  const routes = cycles.map((_, index) => cycleWaypoints(cycles, index));
-  const layerLifts = planLayerLifts(cycles, routes, solver);
+function checkUr10eLegs(
+  legs: readonly Ur10eCheckLeg[],
+  solver: Ur10eCellSolver,
+): Ur10eLegChecks {
+  const { installation } = solver;
   const diagnostics: RobotDiagnostic[] = [];
   const waypoints: Ur10eWaypointResult[] = [];
   let configurationChangeCount = 0;
   let pathSampleCount = 0;
   let unsolvedPathSampleCount = 0;
 
-  for (let index = 0; index < cycles.length; index += 1) {
-    const cycle = cycles[index]!;
-    const liftMm = ur10eCycleLiftMm(layerLifts, cycle, installation);
-    const route = routes[index]!;
+  for (const leg of legs) {
+    const route = leg.waypoints;
+    const context = {
+      cycleId: leg.cycleId,
+      layerId: leg.layerId,
+      resourceId: installation.id,
+    };
     // Straight moves between waypoints: report the first unsolved interior
     // sample per move, since the animation interpolates the TCP linearly.
     for (let step = 1; step < route.length; step += 1) {
+      if (!leg.linearMoves[step - 1]) continue;
       const from = route[step - 1]!;
       const to = route[step]!;
+      const liftMm = from.liftMm;
       let reported = false;
       for (const fraction of UR10E_PATH_SAMPLE_FRACTIONS) {
         pathSampleCount += 1;
-        const sample = interpolateRobotPose(from.pose, to.pose, fraction);
+        const sample = interpolateRobotPose(
+          { frame: "pallet", ...from.pose },
+          { frame: "pallet", ...to.pose },
+          fraction,
+        );
         const solution = solver.solveAtLift(sample, liftMm);
         if (solution.status === "solved") continue;
         unsolvedPathSampleCount += 1;
@@ -686,10 +704,8 @@ export function validateUr10eCellKinematics(
             solution.status === "unreachable"
               ? "kinematics-unreachable"
               : "kinematics-joint-limit",
-          message: `Cycle "${cycle.id}" move ${from.name} → ${to.name} passes TCP (${round3(p.x)}, ${round3(p.y)}, ${round3(p.z)}) mm, which the ${UR10E.model} cannot reach${solution.status === "joint-limit" ? " within its joint limits" : ""} at the layer lift of ${round3(liftMm)} mm.`,
-          cycleId: cycle.id,
-          layerId: cycle.physicalLayerId,
-          resourceId: installation.id,
+          message: `Cycle "${leg.cycleId}" move ${from.name} → ${to.name} passes TCP (${round3(p.x)}, ${round3(p.y)}, ${round3(p.z)}) mm, which the ${UR10E.model} cannot reach${solution.status === "joint-limit" ? " within its joint limits" : ""} at the layer lift of ${round3(liftMm)} mm.`,
+          ...context,
           details: {
             phase: `${from.name}→${to.name}`,
             check: "path-sample",
@@ -704,15 +720,15 @@ export function validateUr10eCellKinematics(
         positionMm: { ...waypoint.pose.positionMm },
         yawDeg: waypoint.pose.yawDeg,
       };
-      const solution = solver.solveAtLift(pose, liftMm);
-      const result = { cycleId: cycle.id, name: waypoint.name, pose, solution };
-      waypoints.push(result);
-      const context = {
-        cycleId: cycle.id,
-        layerId: cycle.physicalLayerId,
-        resourceId: installation.id,
+      const solution = solver.solveAtLift(pose, waypoint.liftMm);
+      const result = {
+        cycleId: leg.cycleId,
+        name: waypoint.name,
+        pose,
+        solution,
       };
-      const where = `Cycle "${cycle.id}" ${waypoint.name} TCP (${round3(pose.positionMm.x)}, ${round3(pose.positionMm.y)}, ${round3(pose.positionMm.z)}) mm`;
+      waypoints.push(result);
+      const where = `Cycle "${leg.cycleId}" ${waypoint.name} TCP (${round3(pose.positionMm.x)}, ${round3(pose.positionMm.y)}, ${round3(pose.positionMm.z)}) mm`;
       if (solution.status === "unreachable") {
         diagnostics.push({
           severity: "warning",
@@ -775,7 +791,7 @@ export function validateUr10eCellKinematics(
             severity: "warning",
             phase: "kinematics",
             code: "kinematics-configuration-change",
-            message: `Cycle "${cycle.id}" changes the ${UR10E.model} arm configuration between ${previous.name} and ${waypoint.name}.`,
+            message: `Cycle "${leg.cycleId}" changes the ${UR10E.model} arm configuration between ${previous.name} and ${waypoint.name}.`,
             ...context,
             details: { from: previous.name, to: waypoint.name },
           });
@@ -784,11 +800,25 @@ export function validateUr10eCellKinematics(
       previous = result;
     }
   }
+  return {
+    waypoints,
+    diagnostics,
+    configurationChangeCount,
+    pathSampleCount,
+    unsolvedPathSampleCount,
+  };
+}
 
-  let payload: Ur10ePayloadCheck;
-  const weight = options.packageWeightKg;
+function checkUr10ePayload(
+  cycles: readonly Pick<
+    RobotCycle,
+    "id" | "physicalLayerId" | "packageCount"
+  >[],
+  weight: number | null,
+  installation: Ur10eCellInstallation,
+  diagnostics: RobotDiagnostic[],
+): Ur10ePayloadCheck {
   if (weight === null || !Number.isFinite(weight)) {
-    payload = { status: "not-checked", reason: "missing-package-weight" };
     if (cycles.length > 0) {
       diagnostics.push({
         severity: "warning",
@@ -798,40 +828,86 @@ export function validateUr10eCellKinematics(
         resourceId: installation.id,
       });
     }
-  } else {
-    const gripperKg = installation.gripperMassKg ?? 0;
-    let maxPayloadKg = 0;
-    let exceededCycleCount = 0;
-    for (const cycle of cycles) {
-      const payloadKg = gripperKg + cycle.packageCount * weight;
-      maxPayloadKg = Math.max(maxPayloadKg, payloadKg);
-      if (payloadKg <= UR10E.payloadKg + 1e-9) continue;
-      exceededCycleCount += 1;
-      diagnostics.push({
-        severity: "warning",
-        phase: "kinematics",
-        code: "kinematics-payload-exceeded",
-        message: `Cycle "${cycle.id}" carries ${round3(payloadKg)} kg (${cycle.packageCount} × ${round3(weight)} kg${installation.gripperMassKg === null ? ", gripper mass not recorded" : ` + ${round3(gripperKg)} kg gripper`}), above the ${UR10E.model} payload of ${UR10E.payloadKg} kg.`,
-        cycleId: cycle.id,
-        layerId: cycle.physicalLayerId,
-        resourceId: installation.id,
-        details: {
-          payloadKg: round3(payloadKg),
-          limitKg: UR10E.payloadKg,
-          packageCount: cycle.packageCount,
-          gripperMassIncluded: installation.gripperMassKg !== null,
-        },
-      });
-    }
-    payload = {
-      status: "checked",
-      maxPayloadKg: round3(maxPayloadKg),
-      limitKg: UR10E.payloadKg,
-      gripperMassIncluded: installation.gripperMassKg !== null,
-      exceededCycleCount,
-    };
+    return { status: "not-checked", reason: "missing-package-weight" };
   }
+  const gripperKg = installation.gripperMassKg ?? 0;
+  let maxPayloadKg = 0;
+  let exceededCycleCount = 0;
+  for (const cycle of cycles) {
+    const payloadKg = gripperKg + cycle.packageCount * weight;
+    maxPayloadKg = Math.max(maxPayloadKg, payloadKg);
+    if (payloadKg <= UR10E.payloadKg + 1e-9) continue;
+    exceededCycleCount += 1;
+    diagnostics.push({
+      severity: "warning",
+      phase: "kinematics",
+      code: "kinematics-payload-exceeded",
+      message: `Cycle "${cycle.id}" carries ${round3(payloadKg)} kg (${cycle.packageCount} × ${round3(weight)} kg${installation.gripperMassKg === null ? ", gripper mass not recorded" : ` + ${round3(gripperKg)} kg gripper`}), above the ${UR10E.model} payload of ${UR10E.payloadKg} kg.`,
+      cycleId: cycle.id,
+      layerId: cycle.physicalLayerId,
+      resourceId: installation.id,
+      details: {
+        payloadKg: round3(payloadKg),
+        limitKg: UR10E.payloadKg,
+        packageCount: cycle.packageCount,
+        gripperMassIncluded: installation.gripperMassKg !== null,
+      },
+    });
+  }
+  return {
+    status: "checked",
+    maxPayloadKg: round3(maxPayloadKg),
+    limitKg: UR10E.payloadKg,
+    gripperMassIncluded: installation.gripperMassKg !== null,
+    exceededCycleCount,
+  };
+}
 
+/**
+ * UR10e checks of explicit waypoint legs (one per cycle, e.g. a controller
+ * program's route) whose lift heights are already fixed.
+ */
+export function validateUr10eLegs(
+  legs: readonly Ur10eCheckLeg[],
+  cycles: readonly Pick<
+    RobotCycle,
+    "id" | "physicalLayerId" | "packageCount"
+  >[],
+  layerLifts: readonly Ur10eLayerLift[],
+  options: {
+    installation?: Ur10eCellInstallation;
+    packageWeightKg: number | null;
+  },
+): Ur10eCellKinematicsResult {
+  const installation = options.installation ?? BUNDLED_UR10E_CELL;
+  const checks = checkUr10eLegs(legs, createUr10eCellSolver(installation));
+  return summarizeUr10eChecks(
+    checks,
+    cycles,
+    layerLifts,
+    installation,
+    options.packageWeightKg,
+  );
+}
+
+function summarizeUr10eChecks(
+  checks: Ur10eLegChecks,
+  cycles: readonly Pick<
+    RobotCycle,
+    "id" | "physicalLayerId" | "packageCount"
+  >[],
+  layerLifts: readonly Ur10eLayerLift[],
+  installation: Ur10eCellInstallation,
+  packageWeightKg: number | null,
+): Ur10eCellKinematicsResult {
+  const { waypoints } = checks;
+  const diagnostics = [...checks.diagnostics];
+  const payload = checkUr10ePayload(
+    cycles,
+    packageWeightKg,
+    installation,
+    diagnostics,
+  );
   const solved = waypoints.flatMap(({ solution }) =>
     solution.status === "solved" ? [solution] : [],
   );
@@ -852,9 +928,9 @@ export function validateUr10eCellKinematics(
       singularWaypointCount: solved.filter(
         ({ singularities }) => singularities.length > 0,
       ).length,
-      configurationChangeCount,
-      pathSampleCount,
-      unsolvedPathSampleCount,
+      configurationChangeCount: checks.configurationChangeCount,
+      pathSampleCount: checks.pathSampleCount,
+      unsolvedPathSampleCount: checks.unsolvedPathSampleCount,
       liftUsedMm:
         lifts.length > 0
           ? { min: Math.min(...lifts), max: Math.max(...lifts) }
@@ -868,29 +944,44 @@ export function validateUr10eCellKinematics(
 }
 
 /**
- * Joint-space blend between the solutions of a move's end poses. The
- * simulation uses it for frames whose straight-line TCP pose has no IK
- * solution, so the arm keeps moving instead of snapping to its home posture.
+ * UR10e checks for cycles whose poses are expressed in the cell frame: reach
+ * (an IK solution exists at the layer's lift height from
+ * `planUr10eLayerLifts`), joint limits, proximity to the shoulder/elbow/wrist
+ * singularities, configuration changes between consecutive route waypoints,
+ * and payload (gripper + packages).
  */
-export function blendUr10eCellPoses(
-  from: Ur10eCellPose,
-  to: Ur10eCellPose,
-  progress: number,
-  installation: Ur10eCellInstallation = BUNDLED_UR10E_CELL,
-  lifts?: { fromMm: number; toMm: number },
-): { liftMm: number; joints: Ur10eJoints } | null {
-  const start = lifts
-    ? solveUr10eCellPoseAtLift(from, lifts.fromMm, installation)
-    : solveUr10eCellPose(from, installation);
-  const end = lifts
-    ? solveUr10eCellPoseAtLift(to, lifts.toMm, installation)
-    : solveUr10eCellPose(to, installation);
-  if (start.status !== "solved" || end.status !== "solved") return null;
-  const t = clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
-  return {
-    liftMm: start.liftMm + (end.liftMm - start.liftMm) * t,
-    joints: start.joints.map(
-      (angle, index) => angle + (end.joints[index]! - angle) * t,
-    ) as unknown as Ur10eJoints,
-  };
+export function validateUr10eCellKinematics(
+  cycles: readonly RobotCycle[],
+  options: {
+    installation?: Ur10eCellInstallation;
+    packageWeightKg: number | null;
+    /** Solver for this run (shared with the lift plan); a fresh one by default. */
+    solver?: Ur10eCellSolver;
+  },
+): Ur10eCellKinematicsResult {
+  const installation =
+    options.installation ?? options.solver?.installation ?? BUNDLED_UR10E_CELL;
+  const solver = options.solver ?? createUr10eCellSolver(installation);
+  if (solver.installation !== installation) {
+    throw new Error("UR10e solver belongs to another installation.");
+  }
+  const routes = cycles.map((_, index) => cycleWaypoints(cycles, index));
+  const layerLifts = planLayerLifts(cycles, routes, solver);
+  const legs = cycles.map((cycle, index): Ur10eCheckLeg => {
+    const liftMm = ur10eCycleLiftMm(layerLifts, cycle, installation);
+    const route = routes[index]!;
+    return {
+      cycleId: cycle.id,
+      layerId: cycle.physicalLayerId,
+      waypoints: route.map(({ name, pose }) => ({ name, pose, liftMm })),
+      linearMoves: route.slice(1).map(() => true),
+    };
+  });
+  return summarizeUr10eChecks(
+    checkUr10eLegs(legs, solver),
+    cycles,
+    layerLifts,
+    installation,
+    options.packageWeightKg,
+  );
 }
