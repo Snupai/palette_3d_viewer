@@ -28,6 +28,21 @@ const change = (kind: ChangeKind, de: string, en: string): ChangelogChange => ({
 
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {
+    version: "0.11.1",
+    date: "2026-12-15",
+    title: {
+      de: "Simulation bleibt in der Armkonfiguration des Programms",
+      en: "Simulation keeps the program's arm configuration",
+    },
+    changes: [
+      change(
+        "fixed",
+        "Simulation: Ablagen, die der Roboter in der geteachten Armkonfiguration nicht erreicht, werden als nicht erreichbar angezeigt, statt den Arm in eine andere Armkonfiguration umzuklappen.",
+        "Simulation: places the robot cannot reach in its taught arm configuration are shown as unreachable instead of flipping the arm into another configuration.",
+      ),
+    ],
+  },
+  {
     version: "0.11.0",
     date: "2026-12-15",
     title: {

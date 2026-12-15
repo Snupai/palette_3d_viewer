@@ -7,6 +7,8 @@ import {
   urJointsToCellPose,
   multiplyTransforms,
   poseUrProgramSegment,
+  solveUr10eCellPoseAtLift,
+  solveUrProgramPose,
   ur10eForwardKinematics,
   urFrameInCell,
   urPoseTransform,
@@ -184,6 +186,32 @@ describe("program route", () => {
       expect(moves[index]!.from.joints).toEqual(moves[index - 1]!.to.joints);
     }
     expect(moves.every(({ to }) => to.joints !== undefined)).toBe(true);
+  });
+
+  it("never flips the arm configuration to reach a place", () => {
+    // The far corner at layer 1 is reachable only with the shoulder turned
+    // over (base −97°, shoulder 128°); the program's posture cannot get there.
+    const { moves } = route([
+      cycleInput("c1", 1, { x: 100, y: 700, dx: 1, dy: 1 }),
+    ]);
+    const place = moves.find((move) => move.kind === "place-slide")!;
+    expect(place.to.joints).toBeUndefined();
+    const arm = poseUrProgramSegment(
+      {
+        motion: "linear",
+        fromPose: { frame: "pallet", ...place.from.pose },
+        toPose: { frame: "pallet", ...place.to.pose },
+        liftMm: { from: 0, to: 0 },
+        fromJoints: place.from.joints,
+      },
+      1,
+    );
+    expect(arm).toBeNull();
+    // Another configuration reaches it; the program's does not.
+    expect(solveUr10eCellPoseAtLift(place.to.pose, 0).status).toBe("solved");
+    expect(solveUrProgramPose(place.to.pose, 0, place.from.joints).status).toBe(
+      "unreachable",
+    );
   });
 
   it("turns multi-package grips by 90° and lifts the layer before its first grip", () => {
