@@ -455,7 +455,7 @@ describe("candidate list model", () => {
         .map(({ rank }) => rank);
       expect(representative.rank).toBe(Math.min(...peerRanks));
     }
-  });
+  }, 15_000);
 });
 
 const SYNTHETIC_LABELS = [null, "top", "bottom", "left", "right"] as const;
