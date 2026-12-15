@@ -38,7 +38,8 @@ Read the relevant ADR before changing storage, access, or sync: 0001–0008 cove
 storage/access/concurrency/import/HTTPS; 0009 supersedes 0001 with PostgreSQL in
 Docker/Podman; 0010 amends 0002/0007 with browser-local plans; 0011 amends 0006 with server
 record tombstones and version continuity across delete/recreate; 0012 amends 0011 so only
-the former creator or an admin may revive a deleted id. Changing a decision
+the former creator or an admin may revive a deleted id. 0013 adds anonymous
+feedback (`/feedback`, `POST /api/feedback`, admin inbox on `/admin`) without sign-in. Changing a decision
 means writing a new ADR, not silently diverging. Domain terms (e.g.
 "Werkskatalog") are defined in `GLOSSARY.md` — use them consistently in code,
 UI, and docs.

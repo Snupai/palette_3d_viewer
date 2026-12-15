@@ -1734,3 +1734,67 @@ details:has(> .report-sheet) {
   gap: 4px;
   line-height: 1.45;
 }
+
+/* Anonymous feedback (/feedback) and its admin inbox (ADR 0013). */
+.feedback-form {
+  max-width: 560px;
+}
+.feedback-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+.feedback-kinds legend {
+  width: 100%;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.feedback-kinds label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+}
+.feedback-message {
+  min-height: 140px;
+  resize: vertical;
+}
+.feedback-privacy {
+  font-size: 13px;
+}
+.feedback-trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.feedback-inbox {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.feedback-inbox > li {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--surface);
+}
+.feedback-inbox .changelog-meta {
+  margin: 0;
+}
+.feedback-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
