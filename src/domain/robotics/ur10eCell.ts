@@ -400,6 +400,44 @@ export function solveUr10eCellPoseAtLift(
   };
 }
 
+/**
+ * Joint angles for one TCP pose at a given lift position, restricted to one
+ * arm configuration (`branch`) and unwrapped next to `near`. A controller
+ * that keeps its configuration (a `movel`, or a program taught in one
+ * posture) cannot switch to another branch, so a pose without a solution on
+ * `branch` is unreachable here even when another configuration reaches it.
+ */
+export function solveUr10eCellPoseOnBranch(
+  pose: Ur10eCellPose,
+  liftMm: number,
+  branch: Ur10eBranch,
+  near: Ur10eJoints,
+  installation: Ur10eCellInstallation = BUNDLED_UR10E_CELL,
+): Ur10eCellSolution {
+  const { min, max } = installation.liftTravelMm;
+  const lift = clamp(liftMm, min, max);
+  const target = ur10eFlangeTarget(pose, installation, lift);
+  const solution = ur10eInverseKinematicsOnBranch(target, branch);
+  if (!solution) {
+    return {
+      status: "unreachable",
+      liftMm: lift,
+      wristDistanceMm: wristDistanceMm(target),
+    };
+  }
+  const joints = unwrapJointsNear(solution.joints, near);
+  if (!joints) return { status: "joint-limit", liftMm: lift };
+  const margins = ur10eSingularityMargins(joints);
+  return {
+    status: "solved",
+    liftMm: lift,
+    joints,
+    branch: solution.branch,
+    margins,
+    singularities: ur10eSingularities(margins, installation.singularityLimits),
+  };
+}
+
 export type Ur10eLayerLift = { layerId: string; liftMm: number };
 
 /**

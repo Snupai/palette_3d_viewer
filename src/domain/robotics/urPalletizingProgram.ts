@@ -11,9 +11,11 @@ import type { RobotMotionWaypointName } from "~/domain/robotics/motionRoute";
 import type { RobotCycle } from "~/domain/robotics/types";
 import {
   BUNDLED_UR10E_CELL,
-  solveUr10eCellPoseAtLift,
+  solveUr10eCellPoseOnBranch,
   ur10eBaseTransform,
   ur10eCellPoseFromJoints,
+  ur10eHomeJoints,
+  ur10ePreferredBranch,
   validateUr10eLegs,
   type Ur10eCellSolution,
   type Ur10eCellInstallation,
@@ -23,7 +25,6 @@ import {
 } from "~/domain/robotics/ur10eCell";
 import {
   multiplyTransforms,
-  unwrapJointsNear,
   ur10eForwardKinematics,
   type Transform4,
   type Ur10eJoints,
@@ -751,11 +752,32 @@ export function createUrProgramRoute(
 }
 
 /**
+ * IK of a program pose as the controller reaches it: only in the arm
+ * configuration of the taught homes (every move of `Palette_test` starts
+ * there and a `movel` cannot change it), unwrapped next to `near`. A pose the
+ * arm reaches only in another configuration is unreachable, not flipped.
+ */
+export function solveUrProgramPose(
+  pose: Ur10eCellPose,
+  liftMm: number,
+  near: Ur10eJoints | undefined,
+  installation: Ur10eCellInstallation = UR_PALETTE_TEST_INSTALLATION,
+): Ur10eCellSolution {
+  return solveUr10eCellPoseOnBranch(
+    pose,
+    liftMm,
+    ur10ePreferredBranch(installation),
+    near ?? ur10eHomeJoints(installation),
+    installation,
+  );
+}
+
+/**
  * Joint angles along the route as the controller carries them: every move
  * starts at the previous move's end joints, a taught position ends at its
- * taught joints, and any other end takes the IK solution on the turn nearest
- * the start (the controller moves from its actual joints). Unreachable ends
- * stay without joints.
+ * taught joints, and any other end takes the IK solution of the program's arm
+ * configuration on the turn nearest the start (the controller moves from its
+ * actual joints). Unreachable ends stay without joints.
  */
 function chainJoints(
   moves: readonly UrProgramMove[],
@@ -768,17 +790,13 @@ function chainJoints(
     if (move.motion === "dwell" || move.motion === "lift") {
       toJoints = move.to.joints ?? fromJoints;
     } else if (!toJoints) {
-      const solution = solveUr10eCellPoseAtLift(
+      const solution = solveUrProgramPose(
         move.to.pose,
         move.to.liftMm,
+        fromJoints,
         installation,
       );
-      toJoints =
-        solution.status === "solved"
-          ? fromJoints
-            ? (unwrapJointsNear(solution.joints, fromJoints) ?? solution.joints)
-            : solution.joints
-          : undefined;
+      toJoints = solution.status === "solved" ? solution.joints : undefined;
     }
     previous = toJoints;
     return {
@@ -830,7 +848,8 @@ export type UrProgramArmPose = {
 };
 
 /**
- * Arm posture during a program timeline segment, as the controller moves it:
+ * Arm posture during a program timeline segment, as the controller moves it,
+ * always in the program's arm configuration (`solveUrProgramPose`):
  * `movel` and dwells solve the IK on the straight TCP line, `movej` blends the
  * joints of both ends (taught joints as they are; an IK end unwrapped next
  * to the start, as the controller takes the nearest solution), and a lift
@@ -849,14 +868,16 @@ export function poseUrProgramSegment(
   const liftMm = lift.from + (lift.to - lift.from) * t;
   if (segment.motion !== "joint" && segment.motion !== "lift") {
     const target = interpolateRobotPose(segment.fromPose, segment.toPose, t);
-    const solution = solveUr10eCellPoseAtLift(target, liftMm, installation);
+    const solution = solveUrProgramPose(
+      target,
+      liftMm,
+      segment.fromJoints,
+      installation,
+    );
     if (solution.status === "solved") {
       return {
         liftMm,
-        joints: segment.fromJoints
-          ? (unwrapJointsNear(solution.joints, segment.fromJoints) ??
-            solution.joints)
-          : solution.joints,
+        joints: solution.joints,
         tcpPose: {
           positionMm: { ...target.positionMm },
           yawDeg: target.yawDeg,
@@ -872,9 +893,10 @@ export function poseUrProgramSegment(
     );
     return blended ? { ...blended, solution } : null;
   }
-  const start = solveUr10eCellPoseAtLift(
+  const start = solveUrProgramPose(
     segment.fromPose,
     lift.from,
+    segment.fromJoints,
     installation,
   );
   if (start.status !== "solved") return null;
@@ -888,11 +910,15 @@ export function poseUrProgramSegment(
       solution: start,
     };
   }
-  const end = solveUr10eCellPoseAtLift(segment.toPose, lift.to, installation);
+  const end = solveUrProgramPose(
+    segment.toPose,
+    lift.to,
+    startJoints,
+    installation,
+  );
   if (end.status !== "solved") return null;
   // A taught target is a joint position; only IK ends take the nearest turn.
-  const endJoints =
-    segment.toJoints ?? unwrapJointsNear(end.joints, startJoints) ?? end.joints;
+  const endJoints = segment.toJoints ?? end.joints;
   const joints = startJoints.map(
     (angle, index) => angle + (endJoints[index]! - angle) * t,
   ) as unknown as Ur10eJoints;

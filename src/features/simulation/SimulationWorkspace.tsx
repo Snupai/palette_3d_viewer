@@ -14,16 +14,16 @@ import {
 import type { PalletData } from "~/domain/palletTypes";
 import type { Project } from "~/domain/project/projectSchema";
 import {
-  UR_PALETTE_TEST_INSTALLATION,
   UR_PALETTE_TEST_PROGRAM,
   createRobotTimeline,
   createRobotTimelineFromMoves,
   poseUrProgramSegment,
   seekRobotTimeline,
-  solveUr10eCellPoseAtLift,
+  solveUrProgramPose,
   stationPointToPallet,
   type RobotCycleMaterialization,
   type RobotTimelineConfig,
+  type RobotTimelineSegment,
   type Ur10eCellSolution,
 } from "~/domain/robotics";
 import { useLocale, type MessageKey } from "~/i18n";
@@ -76,6 +76,26 @@ function kinematicsStatusKey(solution: Ur10eCellSolution): MessageKey {
   return solution.singularities.length > 0
     ? "simulation.kinematics.singular"
     : "simulation.kinematics.solved";
+}
+
+/** IK status of a movej's ends in the order the arm posing solves them. */
+function jointMoveEndSolution(
+  segment: Pick<
+    RobotTimelineSegment,
+    "fromPose" | "toPose" | "liftMm" | "fromJoints"
+  >,
+): Ur10eCellSolution {
+  const start = solveUrProgramPose(
+    segment.fromPose,
+    segment.liftMm?.from ?? 0,
+    segment.fromJoints,
+  );
+  if (start.status !== "solved") return start;
+  return solveUrProgramPose(
+    segment.toPose,
+    segment.liftMm?.to ?? 0,
+    segment.fromJoints ?? start.joints,
+  );
 }
 
 const timingFields: ReadonlyArray<
@@ -215,18 +235,21 @@ export function SimulationWorkspace({
     programPlan && sample
       ? poseUrProgramSegment(sample.segment, sample.segmentProgress)
       : null;
-  // Without a posable arm (an end out of reach), still report why.
+  // Without a posable arm (an end out of reach), still report why; a movej
+  // fails on an end, so report the first failing end, not the blended TCP.
   const armSolution =
     shownArm?.solution ??
     (programPlan && sample
-      ? solveUr10eCellPoseAtLift(
-          sample.pose,
-          (sample.segment.liftMm?.from ?? 0) +
-            ((sample.segment.liftMm?.to ?? 0) -
-              (sample.segment.liftMm?.from ?? 0)) *
-              sample.segmentProgress,
-          UR_PALETTE_TEST_INSTALLATION,
-        )
+      ? sample.segment.motion === "joint"
+        ? jointMoveEndSolution(sample.segment)
+        : solveUrProgramPose(
+            sample.pose,
+            (sample.segment.liftMm?.from ?? 0) +
+              ((sample.segment.liftMm?.to ?? 0) -
+                (sample.segment.liftMm?.from ?? 0)) *
+                sample.segmentProgress,
+            sample.segment.fromJoints,
+          )
       : null);
   const simulationFrame = createSimulationFrame(
     timeline,
