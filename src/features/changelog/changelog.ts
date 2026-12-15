@@ -28,6 +28,31 @@ const change = (kind: ChangeKind, de: string, en: string): ChangelogChange => ({
 
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {
+    version: "0.11.0",
+    date: "2026-12-15",
+    title: {
+      de: "Echtes UR-Programm in der Simulation und Feedback",
+      en: "Real UR program in the simulation and feedback",
+    },
+    changes: [
+      change(
+        "new",
+        "Simulation und UR10e-Prüfung geführter Pläne folgen dem Steuerungsprogramm der Zelle (Palette_test): geteachte Aufnahme- und Palettenpunkte, Home-Positionen, sichere Höhe, Hubregel und movel/movej je Schritt, gesteuert von den exportierten .rob-Griffen.",
+        "The simulation and UR10e check of guided plans follow the cell's controller program (Palette_test): taught pick and pallet frames, home positions, safe height, lift rule and movel/movej per step, driven by the exported .rob grips.",
+      ),
+      change(
+        "new",
+        "Feedback und Wünsche ohne Anmeldung unter „Feedback“ senden; Admins lesen und löschen die Einträge in der Verwaltung.",
+        "Send feedback and feature requests without signing in under “Feedback”; admins read and delete them in the admin area.",
+      ),
+      change(
+        "fixed",
+        "Simulation: Gelenkwinkel laufen wie an der Steuerung über die Bewegungen weiter, movej-Bewegungen enden genau auf den geteachten Home-Gelenken, Greifpause und Unerreichbar-Status bleiben erhalten.",
+        "Simulation: joint angles carry over between moves like on the controller, movej moves end exactly on the taught home joints, the grip pause and unreachable status are kept.",
+      ),
+    ],
+  },
+  {
     version: "0.10.0",
     date: "2026-12-14",
     title: {
