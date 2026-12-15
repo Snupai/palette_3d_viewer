@@ -33,6 +33,8 @@
     font-size: 16px;
     padding-block: 6px;
   }
+  .feedback-form textarea,
+  .feedback-form input,
   .sort-field select,
   .filter-content input,
   .filter-content select {

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Field } from "~/components/ui/Field";
 import { LOCALE_TAGS, useLocale, type MessageKey } from "~/i18n";
 import { LanguageSwitcher } from "~/i18n/LanguageSwitcher";
+import { AdminFeedbackSection } from "~/features/feedback/AdminFeedbackSection";
 
 import {
   createAdminUser,
@@ -186,6 +187,7 @@ function ScreenBody({
             onResult={onResult}
             clearNotice={clearNotice}
           />
+          <AdminFeedbackSection fetchImpl={fetchImpl} locale={locale} />
         </>
       );
   }

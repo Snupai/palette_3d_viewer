@@ -2651,6 +2651,20 @@ export function PlannerProjectWorkspace({
           >
             {t("changelog.link")}
           </Link>
+          {storageMode === "server" ? (
+            <Link
+              className="text-action"
+              href="/feedback"
+              title={t("feedback.linkTitle")}
+              onClick={(event) => {
+                if (!confirmDiscardUnsaved(t("feedback.title"))) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              {t("feedback.link")}
+            </Link>
+          ) : null}
           <LanguageSwitcher />
         </div>
       </header>
