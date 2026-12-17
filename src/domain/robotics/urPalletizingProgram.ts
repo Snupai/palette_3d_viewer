@@ -11,6 +11,7 @@ import type { RobotMotionWaypointName } from "~/domain/robotics/motionRoute";
 import type { RobotCycle } from "~/domain/robotics/types";
 import {
   BUNDLED_UR10E_CELL,
+  solveUr10eCellPoseNearJoints,
   solveUr10eCellPoseOnBranch,
   ur10eBaseTransform,
   ur10eCellPoseFromJoints,
@@ -25,6 +26,7 @@ import {
 } from "~/domain/robotics/ur10eCell";
 import {
   multiplyTransforms,
+  ur10eBranchOfJoints,
   ur10eForwardKinematics,
   type Transform4,
   type Ur10eJoints,
@@ -752,10 +754,11 @@ export function createUrProgramRoute(
 }
 
 /**
- * IK of a program pose as the controller reaches it: only in the arm
- * configuration of the taught homes (every move of `Palette_test` starts
- * there and a `movel` cannot change it), unwrapped next to `near`. A pose the
- * arm reaches only in another configuration is unreachable, not flipped.
+ * IK of a program pose on a `movel` (and while dwelling): in the arm
+ * configuration the arm is in at `near`, which a straight move cannot change,
+ * unwrapped next to it. Without `near`, the configuration of the taught homes
+ * that every move of `Palette_test` starts from. A pose the arm reaches only
+ * in another configuration is unreachable here, not flipped.
  */
 export function solveUrProgramPose(
   pose: Ur10eCellPose,
@@ -766,18 +769,36 @@ export function solveUrProgramPose(
   return solveUr10eCellPoseOnBranch(
     pose,
     liftMm,
-    ur10ePreferredBranch(installation),
+    near ? ur10eBranchOfJoints(near) : ur10ePreferredBranch(installation),
     near ?? ur10eHomeJoints(installation),
     installation,
   );
 }
 
 /**
+ * IK of a `movej(pose)` target as the controller picks it: the solution
+ * nearest the joints the move starts from (`qnear`), in any arm
+ * configuration, so the wrist turns over where the current configuration runs
+ * out of reach. Without start joints, as `solveUrProgramPose`.
+ */
+export function solveUrProgramJointTarget(
+  pose: Ur10eCellPose,
+  liftMm: number,
+  from: Ur10eJoints | undefined,
+  installation: Ur10eCellInstallation = UR_PALETTE_TEST_INSTALLATION,
+): Ur10eCellSolution {
+  return from
+    ? solveUr10eCellPoseNearJoints(pose, liftMm, from, installation)
+    : solveUrProgramPose(pose, liftMm, undefined, installation);
+}
+
+/**
  * Joint angles along the route as the controller carries them: every move
  * starts at the previous move's end joints, a taught position ends at its
- * taught joints, and any other end takes the IK solution of the program's arm
- * configuration on the turn nearest the start (the controller moves from its
- * actual joints). Unreachable ends stay without joints.
+ * taught joints, a `movej` end takes the IK solution nearest the start in any
+ * arm configuration (`qnear`) and a `movel` end the one in the start's
+ * configuration. Unreachable ends stay without joints; the next move starts
+ * from the joints the arm last reached.
  */
 function chainJoints(
   moves: readonly UrProgramMove[],
@@ -790,15 +811,13 @@ function chainJoints(
     if (move.motion === "dwell" || move.motion === "lift") {
       toJoints = move.to.joints ?? fromJoints;
     } else if (!toJoints) {
-      const solution = solveUrProgramPose(
-        move.to.pose,
-        move.to.liftMm,
-        fromJoints,
-        installation,
-      );
+      const solution = (
+        move.motion === "joint" ? solveUrProgramJointTarget : solveUrProgramPose
+      )(move.to.pose, move.to.liftMm, fromJoints, installation);
       toJoints = solution.status === "solved" ? solution.joints : undefined;
     }
-    previous = toJoints;
+    // An unreached target leaves the arm where it last was.
+    previous = toJoints ?? fromJoints;
     return {
       ...move,
       from: { ...move.from, ...(fromJoints ? { joints: fromJoints } : {}) },
@@ -830,6 +849,7 @@ export function validateUrProgramRoute(
         ...moves.map(({ to }) => to),
       ],
       linearMoves: moves.map(({ motion }) => motion === "linear"),
+      carriedJoints: true,
     };
   });
   return validateUr10eLegs(legs, route.cycles, route.layerLifts, {
@@ -848,11 +868,11 @@ export type UrProgramArmPose = {
 };
 
 /**
- * Arm posture during a program timeline segment, as the controller moves it,
- * always in the program's arm configuration (`solveUrProgramPose`):
- * `movel` and dwells solve the IK on the straight TCP line, `movej` blends the
- * joints of both ends (taught joints as they are; an IK end unwrapped next
- * to the start, as the controller takes the nearest solution), and a lift
+ * Arm posture during a program timeline segment, as the controller moves it:
+ * `movel` and dwells solve the IK on the straight TCP line in the start's arm
+ * configuration (`solveUrProgramPose`), `movej` blends the joints of both ends
+ * (taught joints as they are; an IK end as the controller's nearest solution
+ * in any configuration, `solveUrProgramJointTarget`), and a lift
  * move keeps the joints while the base travels. Null when an end of the move has no IK solution.
  */
 export function poseUrProgramSegment(
@@ -885,12 +905,11 @@ export function poseUrProgramSegment(
         solution,
       };
     }
-    // Leaves the workspace mid-line: keep moving in joint space instead.
-    const blended = poseUrProgramSegment(
-      { ...segment, motion: "joint" },
-      t,
-      installation,
-    );
+    // Leaves the workspace mid-line: keep moving in joint space instead,
+    // only towards an end the route reached in this configuration.
+    const blended = segment.toJoints
+      ? poseUrProgramSegment({ ...segment, motion: "joint" }, t, installation)
+      : null;
     return blended ? { ...blended, solution } : null;
   }
   const start = solveUrProgramPose(
@@ -899,9 +918,11 @@ export function poseUrProgramSegment(
     segment.fromJoints,
     installation,
   );
-  if (start.status !== "solved") return null;
-  // Taught positions (homes) keep the controller's exact joints.
-  const startJoints = segment.fromJoints ?? start.joints;
+  // Carried joints are where the arm is: taught homes exactly, and the last
+  // reached joints after a target the route could not reach.
+  const startJoints =
+    segment.fromJoints ?? (start.status === "solved" ? start.joints : null);
+  if (!startJoints) return null;
   if (segment.motion === "lift") {
     return {
       liftMm,
@@ -910,14 +931,14 @@ export function poseUrProgramSegment(
       solution: start,
     };
   }
-  const end = solveUrProgramPose(
+  const end = solveUrProgramJointTarget(
     segment.toPose,
     lift.to,
     startJoints,
     installation,
   );
   if (end.status !== "solved") return null;
-  // A taught target is a joint position; only IK ends take the nearest turn.
+  // A taught target is a joint position; only IK ends take the nearest one.
   const endJoints = segment.toJoints ?? end.joints;
   const joints = startJoints.map(
     (angle, index) => angle + (endJoints[index]! - angle) * t,

@@ -28,6 +28,21 @@ const change = (kind: ChangeKind, de: string, en: string): ChangelogChange => ({
 
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {
+    version: "0.11.2",
+    date: "2026-12-17",
+    title: {
+      de: "Simulation dreht das Handgelenk wie die Steuerung",
+      en: "Simulation turns the wrist like the controller",
+    },
+    changes: [
+      change(
+        "fixed",
+        "Simulation und UR10e-Prüfung: Gelenkbewegungen (movej) nehmen wie die UR-Steuerung die nächstgelegene Lösung und drehen das Handgelenk um, wo die bisherige Armkonfiguration nicht mehr reicht; gerade Bewegungen (movel) bleiben in ihrer Konfiguration. Weit entfernte Ablagen werden dadurch erreichbar statt als nicht erreichbar gemeldet.",
+        "Simulation and UR10e check: joint moves (movej) take the nearest solution like the UR controller and turn the wrist over where the current arm configuration runs out of reach; straight moves (movel) keep their configuration. Far places are now reachable instead of being reported unreachable.",
+      ),
+    ],
+  },
+  {
     version: "0.11.1",
     date: "2026-12-15",
     title: {
