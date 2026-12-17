@@ -25,6 +25,7 @@ import {
   ur10eInverseKinematicsOnBranch,
   ur10eSingularityMargins,
   unwrapJointsNear,
+  ur10eBranchOfJoints,
   type Transform4,
   type Ur10eBranch,
   type Ur10eIkSolution,
@@ -438,6 +439,43 @@ export function solveUr10eCellPoseOnBranch(
   };
 }
 
+/**
+ * Joint angles for one TCP pose as the UR controller picks them for
+ * `movej(pose)`: the IK solution nearest the current joints (`qnear`), in
+ * whatever arm configuration that is. The wrist may turn over where the
+ * current configuration runs out of reach; a `movel` cannot do that (use
+ * `solveUr10eCellPoseOnBranch` there).
+ */
+export function solveUr10eCellPoseNearJoints(
+  pose: Ur10eCellPose,
+  liftMm: number,
+  near: Ur10eJoints,
+  installation: Ur10eCellInstallation = BUNDLED_UR10E_CELL,
+): Ur10eCellSolution {
+  const { min, max } = installation.liftTravelMm;
+  const lift = clamp(liftMm, min, max);
+  const target = ur10eFlangeTarget(pose, installation, lift);
+  const solutions = ur10eInverseKinematics(target);
+  if (solutions.length === 0) {
+    return {
+      status: "unreachable",
+      liftMm: lift,
+      wristDistanceMm: wristDistanceMm(target),
+    };
+  }
+  const selected = selectUr10eSolution(solutions, near, null);
+  if (!selected) return { status: "joint-limit", liftMm: lift };
+  const margins = ur10eSingularityMargins(selected.joints);
+  return {
+    status: "solved",
+    liftMm: lift,
+    joints: selected.joints,
+    branch: selected.branch,
+    margins,
+    singularities: ur10eSingularities(margins, installation.singularityLimits),
+  };
+}
+
 export type Ur10eLayerLift = { layerId: string; liftMm: number };
 
 /**
@@ -676,12 +714,22 @@ export type Ur10eCheckLeg = {
     name: RobotMotionWaypoint["name"];
     pose: Ur10eCellPose;
     liftMm: number;
+    /** Joints a controller route carries there (see `carriedJoints`). */
+    joints?: Ur10eJoints;
   }[];
   /**
    * Per move between consecutive waypoints: true for a straight TCP line,
    * whose interior is sampled; joint moves stay solvable between solvable ends.
    */
   linearMoves: readonly boolean[];
+  /**
+   * The waypoints carry the joints a controller route moves through (a
+   * `movej` may change the arm configuration, a `movel` keeps it). Each pose
+   * is then checked in the configuration the arm is in there; a waypoint
+   * without joints from the joints the arm last held, as the route solved it,
+   * instead of in any configuration that reaches it.
+   */
+  carriedJoints?: boolean;
 };
 
 type Ur10eLegChecks = {
@@ -709,6 +757,30 @@ function checkUr10eLegs(
 
   for (const leg of legs) {
     const route = leg.waypoints;
+    // Joints the arm holds at each waypoint on a carried route: its own, or
+    // where the arm last was when the route could not reach it.
+    const armJoints: Ur10eJoints[] = [];
+    if (leg.carriedJoints) {
+      let held = ur10eHomeJoints(installation);
+      for (const waypoint of route) {
+        held = waypoint.joints ?? held;
+        armJoints.push(held);
+      }
+    }
+    const solve = (
+      pose: Ur10eCellPose,
+      liftMm: number,
+      near: Ur10eJoints | undefined,
+    ) =>
+      near
+        ? solveUr10eCellPoseOnBranch(
+            pose,
+            liftMm,
+            ur10eBranchOfJoints(near),
+            near,
+            installation,
+          )
+        : solver.solveAtLift(pose, liftMm);
     const context = {
       cycleId: leg.cycleId,
       layerId: leg.layerId,
@@ -722,6 +794,8 @@ function checkUr10eLegs(
       const to = route[step]!;
       const liftMm = from.liftMm;
       let reported = false;
+      // A movel keeps the configuration it starts in.
+      let near = armJoints[step - 1];
       for (const fraction of UR10E_PATH_SAMPLE_FRACTIONS) {
         pathSampleCount += 1;
         const sample = interpolateRobotPose(
@@ -729,8 +803,11 @@ function checkUr10eLegs(
           { frame: "pallet", ...to.pose },
           fraction,
         );
-        const solution = solver.solveAtLift(sample, liftMm);
-        if (solution.status === "solved") continue;
+        const solution = solve(sample, liftMm, near);
+        if (solution.status === "solved") {
+          if (near) near = solution.joints;
+          continue;
+        }
         unsolvedPathSampleCount += 1;
         if (reported) continue;
         reported = true;
@@ -753,12 +830,12 @@ function checkUr10eLegs(
       }
     }
     let previous: Ur10eWaypointResult | null = null;
-    for (const waypoint of route) {
+    for (const [index, waypoint] of route.entries()) {
       const pose = {
         positionMm: { ...waypoint.pose.positionMm },
         yawDeg: waypoint.pose.yawDeg,
       };
-      const solution = solver.solveAtLift(pose, waypoint.liftMm);
+      const solution = solve(pose, waypoint.liftMm, armJoints[index]);
       const result = {
         cycleId: leg.cycleId,
         name: waypoint.name,

@@ -9,12 +9,16 @@ import {
   poseUrProgramSegment,
   solveUr10eCellPoseAtLift,
   solveUrProgramPose,
+  ur10eBranchOfJoints,
   ur10eForwardKinematics,
+  ur10eHomeJoints,
   urFrameInCell,
   urPoseTransform,
   urProgramLayerLiftMm,
   urProgramSafeHeightMm,
+  validateUr10eLegs,
   validateUrProgramRoute,
+  UR_PALETTE_TEST_INSTALLATION,
   type RobotCycle,
   type RobotTimelineMove,
   type UrProgramCycleInput,
@@ -188,14 +192,41 @@ describe("program route", () => {
     expect(moves.every(({ to }) => to.joints !== undefined)).toBe(true);
   });
 
-  it("never flips the arm configuration to reach a place", () => {
-    // The far corner at layer 1 is reachable only with the shoulder turned
-    // over (base −97°, shoulder 128°); the program's posture cannot get there.
+  it("turns the wrist over on a movej like the controller's qnear, never on a movel", () => {
+    // Far corner at layer 1: the place approach is out of reach in the home
+    // configuration; movej(pose) takes the nearest solution, which turns the
+    // wrist over (joint 5 +90° → −90°), and the straight moves keep that.
     const { moves } = route([
       cycleInput("c1", 1, { x: 100, y: 700, dx: 1, dy: 1 }),
     ]);
+    const deg = (joints: readonly number[]) =>
+      joints.map((angle) => Math.round((angle * 180) / Math.PI));
+    const branch = (joints: Parameters<typeof ur10eBranchOfJoints>[0]) =>
+      Object.values(ur10eBranchOfJoints(joints)).join("");
+    expect(
+      moves.map(
+        ({ motion, to }) => `${motion}/${to.name}/${branch(to.joints!)}`,
+      ),
+    ).toEqual([
+      "joint/pick-approach/000",
+      "linear/pick/000",
+      "dwell/pick/000",
+      "linear/pick-retract/000",
+      "joint/intermediate/000",
+      "joint/over-pallet/000",
+      "joint/place-approach-above/000",
+      "joint/place-approach/010",
+      "linear/place/010",
+      "dwell/place/010",
+      "linear/place-retract/010",
+      "joint/over-pallet/010",
+      "joint/home/000",
+      "joint/pallet-change/000",
+    ]);
     const place = moves.find((move) => move.kind === "place-slide")!;
-    expect(place.to.joints).toBeUndefined();
+    expect(deg(place.from.joints!)).toEqual([61, -15, 69, 216, -90, -74]);
+    expect(deg(place.to.joints!)).toEqual([64, -6, 64, 212, -90, -71]);
+    // The movel stays in the configuration it starts in.
     const arm = poseUrProgramSegment(
       {
         motion: "linear",
@@ -204,14 +235,122 @@ describe("program route", () => {
         liftMm: { from: 0, to: 0 },
         fromJoints: place.from.joints,
       },
-      1,
-    );
-    expect(arm).toBeNull();
-    // Another configuration reaches it; the program's does not.
+      0.5,
+    )!;
+    expect(arm.solution.status).toBe("solved");
+    expect(branch(arm.joints)).toBe("010");
+    // The home configuration does not reach the place; a movel from there
+    // reports it unreachable instead of turning the wrist over.
+    expect(
+      solveUrProgramPose(
+        place.to.pose,
+        0,
+        ur10eHomeJoints(UR_PALETTE_TEST_INSTALLATION),
+      ).status,
+    ).toBe("unreachable");
     expect(solveUr10eCellPoseAtLift(place.to.pose, 0).status).toBe("solved");
-    expect(solveUrProgramPose(place.to.pose, 0, place.from.joints).status).toBe(
-      "unreachable",
+    expect(
+      validateUrProgramRoute(
+        route([cycleInput("c1", 1, { x: 100, y: 700, dx: 1, dy: 1 })]),
+        {
+          packageWeightKg: 5,
+        },
+      ).summary,
+    ).toMatchObject({
+      waypointCount: 13,
+      solvedWaypointCount: 13,
+      configurationChangeCount: 2,
+      pathSampleCount: 12,
+      unsolvedPathSampleCount: 0,
+    });
+  });
+
+  it("checks a carried route in the arm's configuration, not in any that reaches", () => {
+    const { moves, cycles, layerLifts } = route([
+      cycleInput("c1", 1, { x: 100, y: 700, dx: 1, dy: 1 }),
+    ]);
+    const above = moves.find(({ to }) => to.name === "place-approach-above")!;
+    const place = moves.find((move) => move.kind === "place-slide")!;
+    // A straight move from the home-configured approach to the corner place.
+    const leg = {
+      cycleId: "c1",
+      layerId: "layer-1",
+      waypoints: [above.to, { ...place.to, joints: undefined }],
+      linearMoves: [true],
+    };
+    const options = {
+      installation: UR_PALETTE_TEST_INSTALLATION,
+      packageWeightKg: 5,
+    };
+    const carried = validateUr10eLegs(
+      [{ ...leg, carriedJoints: true }],
+      cycles,
+      layerLifts,
+      options,
     );
+    expect(carried.summary).toMatchObject({
+      solvedWaypointCount: 1,
+      unreachableWaypointCount: 1,
+      configurationChangeCount: 0,
+    });
+    // Nor does the arm posing turn the wrist over to finish that movel.
+    expect(
+      poseUrProgramSegment(
+        {
+          motion: "linear",
+          fromPose: { frame: "pallet", ...above.to.pose },
+          toPose: { frame: "pallet", ...place.to.pose },
+          liftMm: { from: 0, to: 0 },
+          fromJoints: above.to.joints,
+        },
+        1,
+      ),
+    ).toBeNull();
+    // Without carried joints any configuration counts, so the place solves.
+    expect(
+      validateUr10eLegs([leg], cycles, layerLifts, options).summary,
+    ).toMatchObject({ solvedWaypointCount: 2, unreachableWaypointCount: 0 });
+  });
+
+  it("starts after an unreached target from the joints the arm last reached", () => {
+    const r = route([cycleInput("c1", 1, { x: 1_600, y: 1_600 })]);
+    const held = r.moves.find(
+      ({ kind, to }) =>
+        kind === "transfer-traverse" && to.name === "over-pallet",
+    )!.to.joints;
+    const after = r.moves.slice(
+      r.moves.findIndex(({ to }) => to.name === "place-approach-above"),
+    );
+    expect(
+      after.filter(({ to }) => !to.joints).map(({ to }) => to.name),
+    ).toEqual([
+      "place-approach-above",
+      "place-approach",
+      "place",
+      "place-retract",
+    ]);
+    for (const move of after.slice(0, 6)) {
+      expect(move.from.joints).toBe(held);
+    }
+    // The arm posing moves on from there, not from the unreached pose.
+    const next = after.find(({ kind }) => kind === "cycle-traverse")!;
+    expect(
+      poseUrProgramSegment(
+        {
+          motion: "joint",
+          fromPose: { frame: "pallet", ...next.from.pose },
+          toPose: { frame: "pallet", ...next.to.pose },
+          liftMm: { from: 0, to: 0 },
+          fromJoints: next.from.joints,
+          toJoints: next.to.joints,
+        },
+        0.5,
+      )?.joints,
+    ).toEqual(held);
+    // The check solves those waypoints from the same joints: unreachable too.
+    expect(
+      validateUrProgramRoute(r, { packageWeightKg: 5 }).summary,
+    ).toMatchObject({ solvedWaypointCount: 9, unreachableWaypointCount: 4 });
   });
 
   it("turns multi-package grips by 90° and lifts the layer before its first grip", () => {

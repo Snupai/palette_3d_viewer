@@ -481,14 +481,15 @@ export function sameBranch(left: Ur10eBranch, right: Ur10eBranch): boolean {
 }
 
 /**
- * Deterministic configuration choice: solutions on `preferredBranch` first,
+ * Deterministic configuration choice: solutions on `preferredBranch` first
+ * (none preferred when null, like the UR controller's `qnear` selection),
  * then the smallest summed joint distance to `reference`, then the fixed
  * branch order. The result is independent of the order of `solutions`.
  */
 export function selectUr10eSolution(
   solutions: readonly Ur10eIkSolution[],
   reference: Ur10eJoints,
-  preferredBranch: Ur10eBranch,
+  preferredBranch: Ur10eBranch | null,
 ): Ur10eIkSolution | null {
   const branchRank = ({ shoulder, wrist, elbow }: Ur10eBranch) =>
     shoulder * 4 + wrist * 2 + elbow;
@@ -499,9 +500,10 @@ export function selectUr10eSolution(
     })
     .filter((solution): solution is Ur10eIkSolution => solution !== null)
     .sort((left, right) => {
-      const preferred =
-        Number(!sameBranch(left.branch, preferredBranch)) -
-        Number(!sameBranch(right.branch, preferredBranch));
+      const preferred = preferredBranch
+        ? Number(!sameBranch(left.branch, preferredBranch)) -
+          Number(!sameBranch(right.branch, preferredBranch))
+        : 0;
       if (preferred !== 0) return preferred;
       const distance =
         jointDistance(left.joints, reference) -
@@ -510,6 +512,37 @@ export function selectUr10eSolution(
       return branchRank(left.branch) - branchRank(right.branch);
     });
   return candidates[0] ?? null;
+}
+
+const jointBranches = new WeakMap<Ur10eJoints, Ur10eBranch>();
+
+/**
+ * Arm configuration the joints are in: the branch of the IK solution of their
+ * own flange pose that matches them (smallest wrapped joint distance, then the
+ * fixed branch order). Cached per joints array, since a controller route asks
+ * for the same carried joints many times.
+ */
+export function ur10eBranchOfJoints(joints: Ur10eJoints): Ur10eBranch {
+  const cached = jointBranches.get(joints);
+  if (cached) return cached;
+  let branch: Ur10eBranch = { shoulder: 0, wrist: 0, elbow: 0 };
+  let bestDistance = Infinity;
+  for (const solution of ur10eInverseKinematics(
+    ur10eForwardKinematics(joints),
+  )) {
+    let distance = 0;
+    for (let index = 0; index < 6; index += 1) {
+      distance += Math.abs(
+        wrapAngleRad(solution.joints[index]! - joints[index]!),
+      );
+    }
+    if (distance < bestDistance - 1e-12) {
+      branch = solution.branch;
+      bestDistance = distance;
+    }
+  }
+  jointBranches.set(joints, branch);
+  return branch;
 }
 
 export type Ur10eSingularityMargins = {

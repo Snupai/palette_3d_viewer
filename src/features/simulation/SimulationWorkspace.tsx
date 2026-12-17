@@ -19,6 +19,7 @@ import {
   createRobotTimelineFromMoves,
   poseUrProgramSegment,
   seekRobotTimeline,
+  solveUrProgramJointTarget,
   solveUrProgramPose,
   stationPointToPallet,
   type RobotCycleMaterialization,
@@ -91,7 +92,7 @@ function jointMoveEndSolution(
     segment.fromJoints,
   );
   if (start.status !== "solved") return start;
-  return solveUrProgramPose(
+  return solveUrProgramJointTarget(
     segment.toPose,
     segment.liftMm?.to ?? 0,
     segment.fromJoints ?? start.joints,
