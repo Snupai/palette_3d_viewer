@@ -148,7 +148,7 @@ describe("migrations", () => {
       database,
       sql`SELECT COUNT(*)::int AS count FROM drizzle.__drizzle_migrations`,
     );
-    expect(applied).toEqual([{ count: 4 }]);
+    expect(applied).toEqual([{ count: 6 }]);
   });
 });
 

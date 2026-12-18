@@ -125,6 +125,8 @@ import {
 } from "~/features/project/workspaceRepositoryModel";
 import { ProjectConflictView } from "~/features/project/ProjectConflictView";
 import { DraftRestoreOffer } from "~/features/project/DraftRestoreOffer";
+import { SendPlanToComputer } from "~/features/project/SendPlanToComputer";
+import { SentPlansInbox } from "~/features/project/SentPlansInbox";
 import {
   draftBackupScope,
   draftBaseVersion,
@@ -1568,6 +1570,20 @@ export function PlannerProjectWorkspace({
     );
   };
 
+  /** "Vom Handy": finished plans sent from the phone (ADR 0014). */
+  const sentPlansInbox = (framed: boolean) =>
+    session.status === "signed-in" ? (
+      <SentPlansInbox
+        framed={framed}
+        keyFor={(projectId) => {
+          const key = routing.key({ origin: "server", id: projectId });
+          return libraryProject(key) ? key : null;
+        }}
+        onDownloadRob={downloadRob}
+        onOpen={selectProject}
+      />
+    ) : null;
+
   const exportProjects = async (
     selection: "selected" | "all",
     projectId: string | null = selectedId,
@@ -2675,6 +2691,9 @@ export function PlannerProjectWorkspace({
         onRestore={(backup) => void restoreDraft(backup)}
         onDiscard={discardDraftBackup}
       />
+      {routeReady && showWelcome && dialogMode === "closed"
+        ? sentPlansInbox(true)
+        : null}
       {routeReady && showWelcome && dialogMode === "closed" ? (
         <PlannerWelcome
           createDisabledReason={generalReadOnlyHint}
@@ -2728,6 +2747,14 @@ export function PlannerProjectWorkspace({
               selectedProject
                 ? () => downloadRob(routing.keyFor(selectedProject))
                 : undefined
+            }
+            finishedPlanAction={
+              session.status === "signed-in" &&
+              selectedProject &&
+              routing.reference(routing.keyFor(selectedProject)).origin ===
+                "server" ? (
+                <SendPlanToComputer projectId={selectedProject.id} />
+              ) : undefined
             }
             loadingProject={loadingProject}
             error={error}
@@ -2794,6 +2821,7 @@ export function PlannerProjectWorkspace({
               </p>
             </div>
           )}
+          {sentPlansInbox(true)}
           <PlanLibrary
             projects={projects}
             selectedId={selectedId}
@@ -2980,6 +3008,7 @@ export function PlannerProjectWorkspace({
       </CaseDrawer>
 
       <div className={dialogMode !== "closed" ? "fable-page" : undefined}>
+        {dialogMode === "create" ? sentPlansInbox(false) : null}
         {dialogMode === "create" && (
           <ol className="fable-steps" aria-label={t("project.steps.label")}>
             <li aria-current="step">
@@ -3005,6 +3034,7 @@ export function PlannerProjectWorkspace({
           inline
           initialSection={inputSection}
           {...{ onDirtyChange: markInputsDirty }}
+          phoneSheets={session.status === "signed-in"}
           open={dialogMode !== "closed"}
           project={dialogMode === "edit" ? workspaceProject : null}
           saveButton={
