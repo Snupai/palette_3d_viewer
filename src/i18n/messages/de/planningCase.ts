@@ -31,6 +31,18 @@ export const planningCaseDe = {
   "planningCase.changeInputs": "Eingaben ändern",
   "planningCase.yourPalletPlan": "Ihr Palettenplan",
   "planningCase.downloadRob": ".rob herunterladen",
+  "planningCase.sendToComputer": "An meinen Computer senden",
+  "planningCase.sendingToComputer": "Wird gesendet …",
+  "planningCase.sentToComputer":
+    "Gesendet. Am Computer erscheint er unter „Vom Handy“ zum .rob-Download.",
+  "planningCase.sendNotSaved":
+    "Dieser Plan ist nicht auf dem Server gespeichert. Bitte zuerst speichern.",
+  "planningCase.sendFailed": "Senden fehlgeschlagen. Bitte erneut versuchen.",
+  "planningCase.sendSignIn": "Bitte zuerst anmelden, dann erneut senden.",
+  "planningCase.sentPlansTitle": "Vom Handy",
+  "planningCase.sentPlansUntitled": "Ohne Produktnummer",
+  "planningCase.sentPlansOpen": "Öffnen",
+  "planningCase.sentPlansRemove": "Entfernen",
   "planningCase.overview": "Plan im Überblick",
   "planningCase.packageLwh": "Paket L × B × H",
   "planningCase.pallet": "Palette",
