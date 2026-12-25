@@ -177,8 +177,8 @@ export const prepareRobotCell = (
     );
   }
 
-  // The CAD arm is a rigid mesh group without joint frames. It can only be shown
-  // while no other arm is drawn; otherwise two robots would render.
+  // Hide a static arm when another arm is drawn. In the bundled asset
+  // this node only supplies the mount and the original camera bounds.
   const staticArm = config.nodes.staticArm
     ? namedNode(root, config.nodes.staticArm)
     : null;
@@ -306,7 +306,7 @@ const robotCellCacheKey = (config: ViewerRobotCellAssetConfig) =>
   `${config.assetUrl}@${config.revision}|${config.articulatedArm?.assetUrl ?? ""}`;
 
 /**
- * Loads the robot cell for one viewer. The GLBs (≈24 MB) are fetched and
+ * Loads the robot cell for one viewer. The GLBs (≈14 MB) are fetched and
  * parsed once per page; each call prepares its own clone, which owns its
  * geometries/materials/textures (sharing only typed arrays and image
  * sources), so `dispose()` frees this viewer's GPU resources only.
