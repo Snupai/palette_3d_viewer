@@ -330,12 +330,13 @@ export async function importProjectPackageJson(
   let skippedProjects = 0;
   let skippedResources = 0;
 
+  // A read with diagnostics still occupies the id. Only a missing row
+  // returns neither a value nor diagnostics for either store.
   for (const source of parsed.value.projects) {
     let project = source;
-    const hasConflict = await repository.hasProject(project.id);
     const existing = await repository.getProject(project.id);
     diagnostics.push(...repositoryDiagnostics(existing.diagnostics));
-    if (hasConflict) {
+    if (existing.project !== null || existing.diagnostics.length > 0) {
       if (projectPolicy === "skip") {
         skippedProjects += 1;
         diagnostics.push({
@@ -367,10 +368,9 @@ export async function importProjectPackageJson(
 
   for (const source of parsed.value.resources) {
     let resource = source;
-    const hasConflict = await repository.hasResource(resource.id);
     const existing = await repository.getResource(resource.id);
     diagnostics.push(...repositoryDiagnostics(existing.diagnostics));
-    if (hasConflict) {
+    if (existing.resource !== null || existing.diagnostics.length > 0) {
       if (resourcePolicy === "skip") {
         skippedResources += 1;
         diagnostics.push({
