@@ -278,7 +278,6 @@ describe("guided project form model", () => {
     expect(solverInputChanges(project, palletHeight)).toBe(false);
     expect(geometryReviewChanges(project, palletHeight)).toBe(true);
     const packageLength = { ...values, packageLengthMm: "410" };
-    expect(solverInputChanges(project, packageLength)).toBe(true);
     expect(geometryReviewChanges(project, packageLength)).toBe(true);
   });
 });

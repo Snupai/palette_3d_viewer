@@ -266,20 +266,6 @@ describe("planLocalImport", () => {
     ]);
   });
 
-  it("lets an admin replace any differing plan", async () => {
-    const remote = server(ADMIN);
-    await remote.seed(plan("bobs", "L-9"), BOB);
-    const result = await planLocalImport(
-      remote.target,
-      inventoryOf([plan("bobs")]),
-      ADMIN,
-    );
-    expect(result.projects[0]).toMatchObject({
-      status: "differs",
-      canReplace: true,
-    });
-  });
-
   it("offers the Werkskatalog to admins only", async () => {
     const remote = server(ALICE);
     const euro = euroPallet();

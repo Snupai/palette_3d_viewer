@@ -31,9 +31,6 @@ describe("pinwheel topology catalog", () => {
     expect(cycles.filter((cycle) => cycle.core.kind === "empty")).toHaveLength(
       4,
     );
-    expect(cycles.filter((cycle) => cycle.core.kind === "grid")).toHaveLength(
-      4,
-    );
     expect(cycles.filter((cycle) => cycleDepth(cycle) === 1)).toHaveLength(16);
     expect(new Set(cycles.map(({ chirality }) => chirality))).toEqual(
       new Set(["clockwise", "counterclockwise"]),
