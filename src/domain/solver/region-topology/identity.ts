@@ -687,7 +687,9 @@ type CanonicalTemplateStructure = Readonly<{
 
 /**
  * Canonical structures by template object and symmetry. Scope one cache to a
- * single search: templates must not change while it is in use.
+ * single search: templates must not change while it is in use. Templates are
+ * plain JSON data (no `toJSON`, BigInt or cycles), so their parts can be
+ * serialized separately.
  */
 export type CanonicalStructureCache = Map<
   RegionGraphTemplate,
