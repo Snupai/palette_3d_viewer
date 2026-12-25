@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { BUNDLED_ROBOT_CELL } from "~/components/rob-viewer/bundledRobotCell";

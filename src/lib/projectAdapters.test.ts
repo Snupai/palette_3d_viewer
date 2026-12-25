@@ -213,19 +213,17 @@ describe("project v2 adapters", () => {
       expect.objectContaining({ code: "invalid-order", severity: "error" }),
     );
 
-    const edited = project;
-    const projected = projectSolutionToPalletData(edited);
+    const projected = projectSolutionToPalletData(project);
     const reparsed = parseRobText(serializeRobText(projected));
 
-    expect(edited.source).toEqual(project.source);
     expect(
-      edited.source.kind === "rob-import" && edited.source.rawRobText,
+      project.source.kind === "rob-import" && project.source.rawRobText,
     ).toBe(rawText);
     expect(semanticRobPlanFingerprint(reparsed)).toBe(
       semanticRobPlanFingerprint(projected),
     );
     expect(
-      edited.solutions[0]?.robotCycles
+      project.solutions[0]?.robotCycles
         .filter(({ patternId }) => patternId === pattern.id)
         .sort((left, right) => left.sequence - right.sequence)
         .map(({ gripId }) => gripId),

@@ -66,21 +66,12 @@ describe("region work budget", () => {
     });
   });
 
-  it("charges cache hits and misses identically", () => {
-    function run(cacheWarm: boolean) {
-      const ledger = createRegionWorkLedger(budget);
-      const cache = new Map<string, number>();
-      if (cacheWarm) cache.set("shared-domain", 1);
-
-      for (const key of ["shared-domain", "shared-domain", "other-domain"]) {
-        expect(ledger.debit("domain-revision")).toBe("continue");
-        if (!cache.has(key)) cache.set(key, cache.size + 1);
-      }
-      return ledger.snapshot();
+  it("charges every debit, including repeated ones", () => {
+    const ledger = createRegionWorkLedger(budget);
+    for (let debit = 0; debit < 3; debit += 1) {
+      expect(ledger.debit("domain-revision")).toBe("continue");
     }
-
-    expect(run(false)).toEqual(run(true));
-    expect(run(false).totalUsed).toBe(3);
+    expect(ledger.snapshot().totalUsed).toBe(3);
   });
 
   it("checks cancellation before booking the next debit", () => {

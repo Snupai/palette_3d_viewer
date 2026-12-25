@@ -107,7 +107,6 @@ describe("stepped strips", () => {
         rotation: 90 as const,
       })),
     ];
-    expect(draft.placements).toHaveLength(43);
     expect(
       draft.placements.map(({ positionMm, rotation }) => ({
         positionMm,

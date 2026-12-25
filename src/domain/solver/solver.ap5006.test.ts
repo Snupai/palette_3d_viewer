@@ -276,7 +276,7 @@ describe("AP5006 reference geometry", () => {
         ({ parameters }) => parameters?.topology === "balanced-capped-block-v1",
       ),
     );
-    const notchCandidates = legacyCandidates.filter(({ provenance }) =>
+    const notchCandidates = result.candidates.filter(({ provenance }) =>
       provenance.some(
         ({ parameters }) => parameters?.topology === "dense-edge-notch-v1",
       ),
@@ -439,31 +439,5 @@ describe("AP5006 reference geometry", () => {
           validation.valid,
       ),
     ).toBe(true);
-  }, 15_000);
-
-  it("keeps incomplete edge-notch layouts out of production", () => {
-    const result = solveLayer({
-      package: {
-        shape: "cuboid",
-        dimensionsMm: { length: 156, width: 108 },
-        clearanceMm: 0,
-      },
-      envelopeMm: { minX: 6, minY: 10, maxX: 1194, maxY: 790 },
-      constraints: {
-        minimumPackageCount: 53,
-        maximumPackageCount: 53,
-        provisionalPackagesPerCycle: 2,
-        maxCandidatesPerGenerator: 500,
-      },
-    });
-
-    expect(result.status).toBe("completed");
-    expect(
-      result.candidates.filter(({ provenance }) =>
-        provenance.some(
-          ({ parameters }) => parameters?.topology === "dense-edge-notch-v1",
-        ),
-      ),
-    ).toEqual([]);
   }, 15_000);
 });

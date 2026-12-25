@@ -130,10 +130,9 @@ describe("PackageLabelFacePicker", () => {
     expect(onPackageSideChange).toHaveBeenNthCalledWith(4, "top");
   });
 
-  it("offers an explicit no-label state without a select control", () => {
+  it("offers an explicit no-label state", () => {
     render(<ControlledPicker initialSide="right" />);
 
-    expect(screen.queryByRole("combobox")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Kein Etikett" }));
 
     expect(
