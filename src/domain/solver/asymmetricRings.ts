@@ -269,7 +269,15 @@ export function buildAsymmetricRings(
       seed.height,
       grids
         .map((g) =>
-          [g.x, g.y, g.cols, g.rows, g.rotation, g.width, g.height].join(","),
+          JSON.stringify([
+            g.x,
+            g.y,
+            g.cols,
+            g.rows,
+            g.rotation,
+            g.width,
+            g.height,
+          ]),
         )
         .sort(),
     ]);

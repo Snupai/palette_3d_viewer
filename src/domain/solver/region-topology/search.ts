@@ -10,6 +10,7 @@ import {
 } from "~/domain/solver/region-topology/constraints";
 import {
   createRegionTopologyIdentity,
+  type CanonicalStructureCache,
   type RegionShapeAssignment,
 } from "~/domain/solver/region-topology/identity";
 import {
@@ -2216,6 +2217,7 @@ export function searchRegionTopologies(
   request: RegionTopologySearchRequest,
 ): RegionTopologySearchResult {
   const statistics = emptyStatistics();
+  const structureCache: CanonicalStructureCache = new Map();
   if (typeof request !== "object" || request === null) {
     throw new TypeError("Region topology search request must be an object.");
   }
@@ -2916,6 +2918,7 @@ export function searchRegionTopologies(
         symmetries: materializableTopologySymmetries(input, request.symmetries),
       },
       ledger,
+      structureCache,
     );
     if (identity.status === "stopped") {
       return stoppedResult(

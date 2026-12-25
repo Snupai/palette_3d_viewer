@@ -47,11 +47,11 @@ export function canonicalizePlacementOrder<Placement extends PlacementGeometry>(
 export function canonicalPlacementGeometryKey(
   placements: readonly PlacementGeometry[],
 ): string {
-  // Same text as JSON.stringify over `{ x, y, rotation }`; coordinates are
-  // checked to be finite, so plain interpolation is exact.
-  const entries = canonicalizePlacementOrder(placements).map(
-    ({ positionMm, rotation }) =>
-      `{"x":${positionMm.x},"y":${positionMm.y},"rotation":${rotation}}`,
+  return JSON.stringify(
+    canonicalizePlacementOrder(placements).map((placement) => ({
+      x: placement.positionMm.x,
+      y: placement.positionMm.y,
+      rotation: placement.rotation,
+    })),
   );
-  return `[${entries.join(",")}]`;
 }

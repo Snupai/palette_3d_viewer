@@ -685,24 +685,29 @@ type CanonicalTemplateStructure = Readonly<{
   witnessJson: string;
 }>;
 
-const canonicalStructuresByTemplate = new WeakMap<
+/**
+ * Canonical structures by template object and symmetry. Scope one cache to a
+ * single search: templates must not change while it is in use.
+ */
+export type CanonicalStructureCache = Map<
   RegionGraphTemplate,
   Map<LayerSymmetry, CanonicalTemplateStructure>
->();
+>;
 
 /**
- * Relations, embedding and witness depend only on the immutable template and
- * the symmetry, never on the assigned shapes, so the search derives them once
+ * Relations, embedding and witness depend only on the template and the
+ * symmetry, never on the assigned shapes, so a search derives them once
  * instead of once per candidate.
  */
 function canonicalTemplateStructure(
   template: RegionGraphTemplate,
   symmetry: LayerSymmetry,
+  cache: CanonicalStructureCache,
 ): CanonicalTemplateStructure {
-  let bySymmetry = canonicalStructuresByTemplate.get(template);
+  let bySymmetry = cache.get(template);
   if (!bySymmetry) {
     bySymmetry = new Map();
-    canonicalStructuresByTemplate.set(template, bySymmetry);
+    cache.set(template, bySymmetry);
   }
   const cached = bySymmetry.get(symmetry);
   if (cached) return cached;
@@ -885,8 +890,13 @@ function createCanonicalCandidate(
   shapeBySlot: ReadonlyMap<string, RegionShape>,
   automorphism: RegionTemplateAutomorphism,
   symmetry: LayerSymmetry,
+  structureCache: CanonicalStructureCache,
 ): CanonicalCandidate {
-  const structure = canonicalTemplateStructure(template, symmetry);
+  const structure = canonicalTemplateStructure(
+    template,
+    symmetry,
+    structureCache,
+  );
 
   const transformedShapeBySlot = assignedShapesAfterAutomorphism(
     shapeBySlot,
@@ -917,6 +927,7 @@ function createCanonicalCandidate(
 export function createRegionTopologyIdentity(
   request: RegionTopologyIdentityRequest,
   ledger: RegionWorkLedger,
+  structureCache: CanonicalStructureCache = new Map(),
 ): RegionTopologyIdentityResult {
   if (typeof request !== "object" || request === null) {
     return invalid("Region topology identity request must be an object.");
@@ -1035,6 +1046,7 @@ export function createRegionTopologyIdentity(
         shapeBySlot,
         automorphism,
         symmetry,
+        structureCache,
       );
       if (
         canonical === null ||

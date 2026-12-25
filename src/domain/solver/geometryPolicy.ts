@@ -7,9 +7,6 @@ const GENERATED_COORDINATE_DECIMAL_PLACES = 9;
 
 function normalizeGeneratedNumber(value: number, field: string): number {
   if (!Number.isFinite(value)) throw new Error(`${field} must be finite.`);
-  // A multiple of 2^-9 has at most nine decimals, so rounding returns it as is
-  // (adding 0 still turns -0 into 0). Most generated coordinates qualify.
-  if (Number.isInteger(value * 512)) return value + 0;
   const normalized = Number(value.toFixed(GENERATED_COORDINATE_DECIMAL_PLACES));
   return Object.is(normalized, -0) ? 0 : normalized;
 }
