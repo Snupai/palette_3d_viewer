@@ -18,8 +18,8 @@ env:
   CI: true
 
 jobs:
-  checks:
-    name: Typecheck, lint, format, build
+  static:
+    name: Typecheck, lint, format
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,14 +34,47 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Typecheck
-        run: bun run typecheck
+      # The three checks only read the checkout, so they share the runner's
+      # cores. Every check runs to the end and prints its own log group.
+      - name: Typecheck, lint and check formatting
+        run: |
+          logs=$(mktemp -d)
+          checks=(typecheck lint format:check)
+          pids=()
+          for check in "${checks[@]}"; do
+            bun run "$check" > "$logs/$check" 2>&1 &
+            pids+=($!)
+          done
 
-      - name: Lint
-        run: bun run lint
+          failed=0
+          for i in "${!checks[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${checks[$i]} (exit $status)"
+            cat "$logs/${checks[$i]}"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::bun run ${checks[$i]} failed with exit code $status"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
-      - name: Check formatting
-        run: bun run format:check
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
 
       - name: Restore Next.js build cache
         uses: actions/cache@v4
@@ -51,8 +84,10 @@ jobs:
           restore-keys: |
             nextjs-${{ runner.os }}-${{ hashFiles('bun.lock') }}-
 
+      # `next build` would lint again; the job above already lints everything.
+      # Its type check stays: only it sees the generated route types.
       - name: Build
-        run: bun run build
+        run: bun run build --no-lint
 
   test:
     name: Test
