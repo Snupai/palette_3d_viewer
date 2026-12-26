@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useLocale } from "~/i18n";
 import type { ProjectLibraryProps } from "~/features/project/ProjectLibrary";
 import { projectNeedsGeometryReview } from "~/features/planning-case/planningCaseModel";
@@ -40,7 +41,13 @@ const PlanThumbnail = memo(function PlanThumbnail(
       { rootMargin: "600px 0px" },
     );
     observer.observe(placeholder.current);
-    return () => observer.disconnect();
+    // The browser captures the page right after this event.
+    const showForPrint = () => flushSync(() => setVisible(true));
+    window.addEventListener("beforeprint", showForPrint);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("beforeprint", showForPrint);
+    };
   }, [visible]);
 
   return visible ? (
