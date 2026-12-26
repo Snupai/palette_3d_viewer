@@ -79,7 +79,8 @@ process/database; cleanup failures do not reject valid sessions.
 
 Stack: Next.js 15 App Router, React 19, Three.js, Tailwind v4, TypeScript, Zod;
 T3 scaffold with Bun (`packageManager` pinned to `bun@1.3.14`). Vitest + Testing Library,
-jsdom by default; add `// @vitest-environment node` for Node-only files.
+`.test.tsx` runs in jsdom, `.test.ts` in Node; a `.test.ts` that needs a DOM adds
+`// @vitest-environment jsdom`.
 
 ## Architecture
 
@@ -137,8 +138,8 @@ deliberately behaviour-first. Keep it that way:
 - **Seeded property tests are allowed but budgeted.** `solver.test.ts` alone is ~37 % of
   total runtime; do not add more `O(n²)` sweeps there without trimming cases. PR CI sets
   `SOLVER_SEEDED_CASES=2` for the seeded property test; main and local runs check all eight.
-- **`// @vitest-environment node`** for anything touching `node:fs`/`node:crypto`
-  (parity, digests, discovery, bundled asset checks).
+- **`// @vitest-environment node`** for any `.test.tsx` touching `node:fs`/`node:crypto`;
+  `.test.ts` files already run in Node.
 
 ## Corpus Privacy
 

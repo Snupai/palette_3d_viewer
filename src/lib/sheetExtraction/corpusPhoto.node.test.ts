@@ -3,6 +3,7 @@
 import {
   lstat,
   mkdtemp,
+  realpath,
   rename,
   rm,
   symlink,
@@ -19,7 +20,10 @@ import {
 const temporaryDirectories: string[] = [];
 
 async function temporaryDirectory(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), "sheet-corpus-photo-"));
+  // macOS links its temp directory; the reader expects a canonical root.
+  const directory = await realpath(
+    await mkdtemp(join(tmpdir(), "sheet-corpus-photo-")),
+  );
   temporaryDirectories.push(directory);
   return directory;
 }

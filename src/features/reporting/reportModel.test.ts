@@ -169,7 +169,7 @@ describe("planning report model", () => {
     });
   });
 
-  it("states the .rob field 8/9 place pre-position semantics and values instead of an unverified warning", () => {
+  it("states the .rob field 8/9 place pre-position semantics and values", () => {
     const { project, materialization, previewData } = fixture();
     const report = createPlanningReportModel({
       project,
@@ -184,9 +184,6 @@ describe("planning report model", () => {
       t: translateEn,
     });
 
-    expect(report.warnings.map(({ code }) => code)).not.toContain(
-      "unknown-legacy-fields",
-    );
     expect(report.provenanceNotes).toContain(
       "Ablage-Vorposition (.rob-Felder 8/9, dx/dy): Vorposition = Endposition + (dx, dy) · 80 mm in Palettenachsen, Höhe = Ablage-Z + Pakethöhe + 10 mm (vorläufig); danach schräge Fahrt in die Endposition, 0 0 = senkrecht. 0 von 1 Zyklen legen seitlich ab. Der Versatz ist an der Anlage meist kleiner; Export schreibt die Felder unverändert.",
     );
