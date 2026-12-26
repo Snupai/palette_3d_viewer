@@ -90,9 +90,14 @@ jobs:
         run: bun run build --no-lint
 
   test:
-    name: Test
+    name: Test (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      # Report every failing shard, not just the first one.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       # Pull requests check a prefix of the seeded solver property cases;
       # pushes to main run all of them.
@@ -110,4 +115,4 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Test
-        run: bun run test:run
+        run: bun run test:run --shard=${{ matrix.shard }}/4
