@@ -1796,6 +1796,42 @@ describe("PlannerProjectWorkspace editor integration", () => {
     ).toBeTruthy();
   });
 
+  it("copies a server plan from the library while that plan is still loading", async () => {
+    const { repository } = await repositoryWithProject();
+    const browserRepository = new ProjectRepository(
+      new MemoryPlannerRecordStorage(),
+    );
+    // The library preselects its first plan; its content never arrives here.
+    const load = vi
+      .spyOn(repository, "getProject")
+      .mockReturnValue(new Promise(() => undefined));
+    render(
+      <PlannerProjectWorkspace
+        repository={repository}
+        browserRepository={browserRepository}
+        storageMode="server"
+        fetchImpl={async () => new Response(null, { status: 401 })}
+      />,
+    );
+    await screen.findByText("Nicht angemeldet");
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Vorhandene Pläne ansehen/ }),
+    );
+    const copy = await screen.findByRole("button", {
+      name: "In diesem Browser kopieren",
+    });
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    fireEvent.click(copy);
+
+    await waitFor(async () =>
+      expect(
+        (await browserRepository.listProjects()).projects.map(
+          ({ projectNumber }) => projectNumber,
+        ),
+      ).toEqual(["M5-EDITOR Kopie"]),
+    );
+  });
+
   it("opens a .rob file as the current plan instead of attaching a reference", async () => {
     const { project, repository } = await repositoryWithProject();
 
