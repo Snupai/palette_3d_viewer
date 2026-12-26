@@ -1690,6 +1690,24 @@ describe("PlannerProjectWorkspace editor integration", () => {
     expect(labelSides(storage)).toEqual([["right", 1]]);
   });
 
+  it("searches the loaded library even if the connection drops", async () => {
+    const { repository } = await repositoryWithProject();
+    render(<PlannerProjectWorkspace repository={repository} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Vorhandene Pläne ansehen/ }),
+    );
+    await screen.findByRole("heading", { name: "M5-EDITOR" });
+    const list = vi
+      .spyOn(repository, "listProjects")
+      .mockRejectedValue(new Error("offline"));
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "absent" } });
+    expect(screen.queryByRole("heading", { name: "M5-EDITOR" })).toBeNull();
+    fireEvent.change(search, { target: { value: "m5-ed" } });
+    expect(screen.getByRole("heading", { name: "M5-EDITOR" })).toBeTruthy();
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it("disables the finished plan's editing actions without a session (server mode)", async () => {
     const { repository } = await repositoryWithProject();
     const anonymousFetch: typeof fetch = async (input) => {

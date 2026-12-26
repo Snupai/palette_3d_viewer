@@ -1,9 +1,18 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { useLocale } from "~/i18n";
 import type { ProjectLibraryProps } from "~/features/project/ProjectLibrary";
 import { projectNeedsGeometryReview } from "~/features/planning-case/planningCaseModel";
 import { hasRobPlan } from "~/features/project/projectRobDownload";
+import { projectMatchesFilters } from "~/lib/projectRepository";
 import { PlanRender } from "./PlanRender";
 import {
   emptyPlanFilters,
@@ -11,6 +20,42 @@ import {
   planLibraryEntry,
   type PlanFilters,
 } from "./planLibraryModel";
+
+// Keep every row searchable and keyboard accessible. Only build the large
+// SVG when its fixed-size thumbnail approaches the viewport.
+const PlanThumbnail = memo(function PlanThumbnail(
+  props: ComponentProps<typeof PlanRender>,
+) {
+  const placeholder = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (visible || !placeholder.current) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(placeholder.current);
+    // The browser captures the page right after this event.
+    const showForPrint = () => flushSync(() => setVisible(true));
+    window.addEventListener("beforeprint", showForPrint);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("beforeprint", showForPrint);
+    };
+  }, [visible]);
+
+  return visible ? (
+    <PlanRender {...props} />
+  ) : (
+    <span className="block h-full" ref={placeholder} />
+  );
+});
 
 export type PlanLibraryAccess = {
   /** New plans and imports may target a different origin from existing rows. */
@@ -50,8 +95,15 @@ export function PlanLibrary(
     jsonInput = useRef<HTMLInputElement>(null);
   const entries = useMemo(() => p.projects.map(planLibraryEntry), [p.projects]);
   const shown = useMemo(
-    () => filterPlanEntries(entries, filters),
-    [entries, filters],
+    () =>
+      filterPlanEntries(entries, filters).filter(({ project }) =>
+        projectMatchesFilters(project, {
+          search: p.search,
+          projectNumber: p.projectNumberFilter,
+          productNumber: p.productNumberFilter,
+        }),
+      ),
+    [entries, filters, p.search, p.projectNumberFilter, p.productNumberFilter],
   );
   const set = (key: keyof PlanFilters, value: string) =>
     setFilters((f) => ({ ...f, [key]: value }));
@@ -378,7 +430,7 @@ export function PlanLibrary(
                                 title,
                               })}
                             >
-                              <PlanRender
+                              <PlanThumbnail
                                 data={data}
                                 emptyPackage={d}
                                 palletSize={pr.pallet?.dimensionsMm}

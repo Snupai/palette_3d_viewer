@@ -689,13 +689,8 @@ export function PlannerProjectWorkspace({
     const request = ++listRequest.current;
     setLoadingLibrary(true);
     try {
-      const result = await routing.list({
-        search,
-        projectNumber: projectNumberFilter,
-        productNumber: productNumberFilter,
-        sortBy,
-        sortDirection,
-      });
+      // PlanLibrary filters the loaded inventory without re-reading both stores.
+      const result = await routing.list({ sortBy, sortDirection });
       if (request !== listRequest.current) return;
       setProjects(result.projects);
       if (result.errors.length > 0)
@@ -728,14 +723,7 @@ export function PlannerProjectWorkspace({
     } finally {
       if (request === listRequest.current) setLoadingLibrary(false);
     }
-  }, [
-    productNumberFilter,
-    projectNumberFilter,
-    routing,
-    search,
-    sortBy,
-    sortDirection,
-  ]);
+  }, [routing, sortBy, sortDirection]);
 
   useEffect(() => {
     let active = true;
