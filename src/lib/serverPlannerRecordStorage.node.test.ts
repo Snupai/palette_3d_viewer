@@ -24,11 +24,18 @@ import {
   ServerStorageError,
 } from "~/lib/serverPlannerRecordStorage";
 import { createProject } from "~/domain/project/projectFactory";
-import { CURRENT_PROJECT_SCHEMA_VERSION } from "~/domain/project/projectSchema";
+import {
+  CURRENT_PROJECT_SCHEMA_VERSION,
+  PREVIOUS_PROJECT_SCHEMA_VERSION,
+  PROJECT_SCHEMA_V3_VERSION,
+} from "~/domain/project/projectSchema";
 import { getPalletTemplate } from "~/domain/project/palletTemplates";
 import { createProjectResource } from "~/domain/project/projectResource";
 import type { SavedPallet } from "~/lib/palletTypes";
-import { savedPalletToProjectV2 } from "~/lib/projectAdapters";
+import {
+  savedPalletToProject,
+  savedPalletToProjectV2,
+} from "~/lib/projectAdapters";
 import { ProjectRepository } from "~/lib/projectRepository";
 import { parseRobText } from "~/lib/robParser";
 import { createSession } from "~/server/auth/accounts";
@@ -373,6 +380,270 @@ describe("ServerPlannerRecordStorage", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("list revalidation", () => {
+  type Answer = { status?: number; etag?: string; body?: unknown };
+
+  /** Storage whose requests stay open until the test answers them. */
+  function manualClient() {
+    const requests: {
+      ifNoneMatch: string | null;
+      answer: (answer: Answer) => void;
+      fail: (cause: Error) => void;
+    }[] = [];
+    const storage = client(
+      (_input, init) =>
+        new Promise((resolveResponse, reject) => {
+          requests.push({
+            ifNoneMatch: new Headers(init?.headers).get("if-none-match"),
+            answer: ({ status = 200, etag, body }) =>
+              resolveResponse(
+                new Response(status === 304 ? null : JSON.stringify(body), {
+                  status,
+                  headers: etag ? { etag } : {},
+                }),
+              ),
+            fail: reject,
+          });
+        }),
+    );
+    const list = () => storage.list(PROJECTS_STORE_NAME);
+    /** One list call, answered at once. */
+    const answered = (answer: Answer) => {
+      const result = list();
+      requests.at(-1)!.answer(answer);
+      return result;
+    };
+    return { storage, requests, list, answered };
+  }
+
+  const entry = (id: string, createdBy: string | null) => ({
+    record: { id },
+    version: 1,
+    createdBy,
+  });
+  const A = { etag: '"A"', body: { records: [entry("a", "alice")] } };
+  const B = { etag: 'W/"B"', body: { records: [entry("b", null)] } };
+
+  it("downloads an unchanged list once and a changed one again", async () => {
+    const server = servers[0]!;
+    await server.database.db.delete(plannerRecords);
+    const statuses: number[] = [];
+    const routed = handlerFetch(server, "alice");
+    const alice = client(async (input, init) => {
+      const response = await routed(input, init);
+      statuses.push(response.status);
+      return response;
+    });
+    const bob = client(handlerFetch(server, "bob"));
+    await bob.put(PROJECTS_STORE_NAME, { id: "b", n: 1 });
+
+    const first = await alice.list(PROJECTS_STORE_NAME);
+    const second = await alice.list(PROJECTS_STORE_NAME);
+    await bob.put(PROJECTS_STORE_NAME, { id: "b", n: 2 });
+    const third = await alice.list(PROJECTS_STORE_NAME);
+    await alice.list(PROJECT_RESOURCES_STORE_NAME);
+
+    expect(statuses).toEqual([200, 304, 200, 200]);
+    expect(first).toEqual([{ id: "b", n: 1 }]);
+    expect(second).toEqual([{ id: "b", n: 1 }]);
+    expect(second).not.toBe(first);
+    expect(third).toEqual([{ id: "b", n: 2 }]);
+  });
+
+  it("replays exactly the listed creators on 304", async () => {
+    const { storage, requests, answered } = manualClient();
+    await answered(A);
+    const put = storage.put(
+      PROJECTS_STORE_NAME,
+      { id: "a" },
+      { expectedVersion: 1 },
+    );
+    requests.at(-1)!.answer({ body: entry("a", null) });
+    await put;
+    const read = storage.get(PROJECTS_STORE_NAME, "b");
+    requests.at(-1)!.answer({ body: entry("b", "bob") });
+    await read;
+
+    await answered({ status: 304 });
+
+    expect(storage.createdBy(PROJECTS_STORE_NAME, "a")).toBe("alice");
+    expect(storage.createdBy(PROJECTS_STORE_NAME, "b")).toBeUndefined();
+  });
+
+  it("answers overlapping requests from the list each one revalidated", async () => {
+    const { storage, requests, list, answered } = manualClient();
+    await answered(A);
+
+    const slow = list();
+    const fast = list();
+    requests[2]!.answer(B);
+    expect(await fast).toEqual([{ id: "b" }]);
+    // The cache holds B now, but this 304 confirms the tag of A.
+    requests[1]!.answer({ status: 304 });
+    expect(await slow).toEqual([{ id: "a" }]);
+    expect(storage.createdBy(PROJECTS_STORE_NAME, "a")).toBe("alice");
+    expect(storage.createdBy(PROJECTS_STORE_NAME, "b")).toBeUndefined();
+
+    expect(await answered({ status: 304 })).toEqual([{ id: "b" }]);
+    expect(requests.map(({ ifNoneMatch }) => ifNoneMatch)).toEqual([
+      null,
+      '"A"',
+      '"A"',
+      'W/"B"',
+    ]);
+  });
+
+  it("never answers a failed request from the cache (ADR 0002)", async () => {
+    const { requests, list, answered } = manualClient();
+    await answered(A);
+
+    const offline = list();
+    requests.at(-1)!.fail(new TypeError("fetch failed"));
+    expect(await rejection(offline)).toMatchObject({ kind: "network" });
+    for (const [status, kind] of [
+      [401, "unauthenticated"],
+      [500, "server"],
+      [503, "server"],
+    ] as const) {
+      expect(
+        await rejection(answered({ status, body: { error: "x" } })),
+      ).toMatchObject({ kind, status, errorCode: "x" });
+    }
+  });
+
+  it("drops the cache for a server without tags and rejects an unasked 304", async () => {
+    const { requests, answered } = manualClient();
+    await answered(A);
+    expect(await answered({ body: B.body })).toEqual([{ id: "b" }]);
+
+    expect(await rejection(answered({ status: 304 }))).toMatchObject({
+      name: "ServerStorageError",
+      kind: "server",
+      operation: "list",
+      status: 304,
+    });
+    expect(requests.map(({ ifNoneMatch }) => ifNoneMatch)).toEqual([
+      null,
+      '"A"',
+      null,
+    ]);
+  });
+
+  it("shares no object between cached records and what ProjectRepository hands out", async () => {
+    const rawText = readFileSync(
+      resolve(process.cwd(), "src/lib/__fixtures__/anonymized-plan-lf.rob"),
+      "utf8",
+    );
+    const saved: SavedPallet = {
+      schemaVersion: 1,
+      id: "rob",
+      name: "plan.rob",
+      createdAt: 7,
+      data: parseRobText(rawText),
+      rawText,
+      originalRawText: rawText,
+    };
+    const current = savedPalletToProject(saved);
+    const withLabelOffsets = {
+      ...current,
+      solutions: current.solutions.map((solution) => ({
+        ...solution,
+        robotCycles: solution.robotCycles.map(
+          ({ placeApproachDirection: { dx, dy }, ...cycle }) => ({
+            ...cycle,
+            labelOffset: { x: dx, y: dy },
+          }),
+        ),
+      })),
+    };
+    const projects = [
+      { ...savedPalletToProjectV2(saved), id: "v2" },
+      {
+        ...withLabelOffsets,
+        id: "v3",
+        schemaVersion: PROJECT_SCHEMA_V3_VERSION,
+      },
+      {
+        ...createProject({ id: "v3-new", projectNumber: "P" }),
+        schemaVersion: PROJECT_SCHEMA_V3_VERSION,
+        grippers: [],
+        palletStations: [],
+        selectedGripperId: null,
+        selectedPalletStationId: null,
+      },
+      {
+        ...withLabelOffsets,
+        id: "v4",
+        schemaVersion: PREVIOUS_PROJECT_SCHEMA_VERSION,
+      },
+      { ...current, id: "v5" },
+      { id: "x-broken", schemaVersion: CURRENT_PROJECT_SCHEMA_VERSION },
+    ];
+    const resources = [
+      createProjectResource({
+        kind: "pallet",
+        value: getPalletTemplate("euro"),
+      }),
+      ...current.grippers.map((value) =>
+        createProjectResource({ kind: "gripper", value }),
+      ),
+      ...current.palletStations.map((value) =>
+        createProjectResource({ kind: "pallet-station", value }),
+      ),
+    ];
+    const { storage, requests } = manualClient();
+    const lists = (store: "projects" | "project-resources", answer: Answer) => {
+      const result = storage.list(store);
+      requests.at(-1)!.answer(answer);
+      return result;
+    };
+    const body = (records: { id: string }[]) => ({
+      records: records.map((record) => ({ record, version: 1 })),
+    });
+    await lists("projects", { etag: '"P"', body: body(projects) });
+    await lists("project-resources", { etag: '"R"', body: body(resources) });
+    // On 304 these are the cached records themselves.
+    const cached = objectsIn([
+      ...(await lists("projects", { status: 304 })),
+      ...(await lists("project-resources", { status: 304 })),
+    ]);
+
+    const repository = new ProjectRepository(storage);
+    const listedProjects = repository.listProjects();
+    requests.at(-1)!.answer({ status: 304 });
+    const listedResources = repository.listResources();
+    requests.at(-1)!.answer({ status: 304 });
+    const handedOut = [await listedProjects, await listedResources] as const;
+
+    expect(handedOut[0].projects.map(({ id }) => id).sort()).toEqual([
+      "v2",
+      "v3",
+      "v3-new",
+      "v4",
+      "v5",
+    ]);
+    expect(handedOut[1].resources).toHaveLength(resources.length);
+    expect(
+      [...objectsIn(handedOut)].filter((value) => cached.has(value)),
+    ).toEqual([]);
+  });
+});
+
+/** Every object and array reachable from `root`, by identity. */
+function objectsIn(root: unknown): Set<object> {
+  const found = new Set<object>();
+  const pending: unknown[] = [root];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (typeof value !== "object" || value === null || found.has(value)) {
+      continue;
+    }
+    found.add(value);
+    pending.push(...(Object.values(value) as unknown[]));
+  }
+  return found;
+}
 
 describe("ProjectRepository on the server storage", () => {
   async function adminRepository(calls: string[] = []) {

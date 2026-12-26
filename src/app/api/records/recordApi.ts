@@ -82,19 +82,25 @@ export async function recordReader(
   return user ? { userId: user.id, admin: user.role === "admin" } : null;
 }
 
+/**
+ * The creator as this reader may see it (see `ApiRecord.createdBy`):
+ * `undefined` for anonymous readers, whose answers omit the field.
+ */
+export function visibleCreator(
+  createdBy: string | null,
+  reader: RecordReader,
+): string | null | undefined {
+  if (!reader) return undefined;
+  return reader.admin || createdBy === reader.userId ? createdBy : null;
+}
+
 export function toApiRecord(
   stored: StoredRecord,
   reader: RecordReader,
 ): ApiRecord {
   const base = { record: stored.record, version: stored.version };
-  if (!reader) return base;
-  return {
-    ...base,
-    createdBy:
-      reader.admin || stored.createdBy === reader.userId
-        ? stored.createdBy
-        : null,
-  };
+  const createdBy = visibleCreator(stored.createdBy, reader);
+  return createdBy === undefined ? base : { ...base, createdBy };
 }
 
 export function unknownStore(): NextResponse {
