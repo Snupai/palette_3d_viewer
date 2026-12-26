@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  CAMERA_BUTTON_MEDIA_QUERY,
   PREFETCH_FALLBACK_DELAY_MS,
   PREFETCH_IDLE_TIMEOUT_MS,
+  prefetchWhenCameraOffered,
   shouldPrefetchDocAligner,
   whenIdleAfterLoad,
   type IdleScheduler,
 } from "~/workers/docAlignerPrefetch";
 
+const camera = { mediaDevices: { getUserMedia: () => undefined } };
 const capable = {
+  isSecureContext: true,
+  navigator: camera,
   Worker: class {},
   OffscreenCanvas: class {},
   createImageBitmap: () => undefined,
@@ -19,7 +24,7 @@ describe("shouldPrefetchDocAligner", () => {
     expect(
       shouldPrefetchDocAligner({
         ...capable,
-        navigator: { connection: { effectiveType: "3g" } },
+        navigator: { ...camera, connection: { effectiveType: "3g" } },
       }),
     ).toBe(true);
   });
@@ -31,7 +36,10 @@ describe("shouldPrefetchDocAligner", () => {
       { effectiveType: "slow-2g" },
     ]) {
       expect(
-        shouldPrefetchDocAligner({ ...capable, navigator: { connection } }),
+        shouldPrefetchDocAligner({
+          ...capable,
+          navigator: { ...camera, connection },
+        }),
       ).toBe(false);
     }
   });
@@ -42,6 +50,13 @@ describe("shouldPrefetchDocAligner", () => {
     );
     expect(
       shouldPrefetchDocAligner({ ...capable, OffscreenCanvas: undefined }),
+    ).toBe(false);
+  });
+
+  it("skips browsers without the live camera", () => {
+    expect(shouldPrefetchDocAligner({ ...capable, navigator: {} })).toBe(false);
+    expect(
+      shouldPrefetchDocAligner({ ...capable, isSecureContext: false }),
     ).toBe(false);
   });
 });
@@ -131,6 +146,107 @@ describe("whenIdleAfterLoad", () => {
       scope.fireLoad();
       scope.flush();
       expect(runs).toBe(0);
+    }
+  });
+});
+
+/** Capable browser on a loaded page whose viewport can change width. */
+function fakeViewport(narrow: boolean) {
+  const listeners = new Set<() => void>();
+  const queries: string[] = [];
+  const media = {
+    matches: narrow,
+    addEventListener: (_type: "change", listener: () => void) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: "change", listener: () => void) => {
+      listeners.delete(listener);
+    },
+  };
+  return {
+    ...capable,
+    ...fakeScheduler("complete", true),
+    matchMedia: (query: string) => {
+      queries.push(query);
+      return media;
+    },
+    queries,
+    listeners,
+    resize: (nextNarrow: boolean) => {
+      media.matches = nextNarrow;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+describe("prefetchWhenCameraOffered", () => {
+  it("prefetches once on a narrow viewport", () => {
+    const scope = fakeViewport(true);
+    let runs = 0;
+    prefetchWhenCameraOffered(scope, true, () => runs++);
+    expect([runs, scope.queries]).toEqual([0, [CAMERA_BUTTON_MEDIA_QUERY]]);
+    scope.flush();
+    scope.resize(false);
+    scope.resize(true);
+    scope.flush();
+    expect([runs, scope.listeners.size]).toEqual([1, 0]);
+  });
+
+  it("waits on a wide viewport until it becomes narrow", () => {
+    const scope = fakeViewport(false);
+    let runs = 0;
+    prefetchWhenCameraOffered(scope, true, () => runs++);
+    scope.flush();
+    expect([runs, scope.waits, scope.listeners.size]).toEqual([0, [], 1]);
+    scope.resize(true);
+    expect(scope.listeners.size).toBe(0);
+    scope.flush();
+    expect(runs).toBe(1);
+  });
+
+  it("goes back to waiting when the viewport widens before the idle moment", () => {
+    const scope = fakeViewport(true);
+    let runs = 0;
+    prefetchWhenCameraOffered(scope, true, () => runs++);
+    scope.resize(false);
+    scope.flush();
+    expect([runs, scope.listeners.size]).toEqual([0, 1]);
+    scope.resize(true);
+    scope.flush();
+    expect(runs).toBe(1);
+  });
+
+  it("never prefetches or listens without AI features, camera or matchMedia", () => {
+    for (const narrow of [true, false]) {
+      const scope = fakeViewport(narrow);
+      let runs = 0;
+      prefetchWhenCameraOffered(scope, false, () => runs++);
+      prefetchWhenCameraOffered(
+        { ...scope, navigator: {} },
+        true,
+        () => runs++,
+      );
+      prefetchWhenCameraOffered(
+        { ...scope, matchMedia: undefined },
+        true,
+        () => runs++,
+      );
+      scope.resize(true);
+      scope.flush();
+      expect([runs, scope.waits, scope.listeners.size]).toEqual([0, [], 0]);
+    }
+  });
+
+  it("cleans up when cancelled, before and after the viewport turns narrow", () => {
+    for (const narrowFirst of [true, false]) {
+      const scope = fakeViewport(false);
+      let runs = 0;
+      const cancel = prefetchWhenCameraOffered(scope, true, () => runs++);
+      if (narrowFirst) scope.resize(true);
+      cancel();
+      scope.resize(true);
+      scope.flush();
+      expect([runs, scope.listeners.size]).toEqual([0, 0]);
     }
   });
 });
