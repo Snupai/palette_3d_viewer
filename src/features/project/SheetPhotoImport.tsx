@@ -7,12 +7,17 @@ import { requestSheetExtraction } from "~/features/project/sheetImport";
 import { DocumentCamera } from "~/features/project/DocumentCamera";
 import { liveCameraSupported } from "~/features/project/documentCameraModel";
 import type { SheetExtractionResult } from "~/lib/sheetExtraction/ollamaSheetExtractor";
+import { sendSheetDraft } from "~/features/project/sheetDraftsModel";
 
 export type SheetPhotoImportProps = {
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onExtracted: (result: SheetExtractionResult) => void;
+  /** Signed in on the server: offer "An meinen Computer senden" (ADR 0014). */
+  canSendToComputer?: boolean;
 };
+
+type SendState = "idle" | "sending" | "sent" | "failed" | "session-lost";
 
 const severityClass: Record<SheetIssue["severity"], string> = {
   error: "text-danger",
@@ -43,6 +48,7 @@ export function SheetPhotoImport({
   disabled = false,
   onBusyChange,
   onExtracted,
+  canSendToComputer = false,
 }: SheetPhotoImportProps) {
   const t = useT();
   // Two inputs: `capture` forces the phone camera and skips the gallery,
@@ -55,6 +61,7 @@ export function SheetPhotoImport({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SheetExtractionResult | null>(null);
+  const [sendState, setSendState] = useState<SendState>("idle");
 
   useEffect(
     () => () => {
@@ -81,6 +88,7 @@ export function SheetPhotoImport({
     setPhotoUrl(URL.createObjectURL(file));
     setError(null);
     setResult(null);
+    setSendState("idle");
     setBusyState(true);
     try {
       const extracted = await requestSheetExtraction(
@@ -100,6 +108,13 @@ export function SheetPhotoImport({
   };
 
   const sheet = result?.sheet;
+
+  const send = async () => {
+    if (!sheet) return;
+    setSendState("sending");
+    const sent = await sendSheetDraft(fetch, sheet);
+    setSendState(sent.ok ? "sent" : sent.reason);
+  };
 
   const busyLabel = t("projectForm.sheetReading");
 
@@ -243,6 +258,34 @@ export function SheetPhotoImport({
                     ? ` · ${t("projectForm.sheetAttempts", { count: result.attempts })}`
                     : ""}
                 </div>
+                {canSendToComputer ? (
+                  <div className="grid gap-1">
+                    <button
+                      type="button"
+                      disabled={sendState === "sending" || sendState === "sent"}
+                      onClick={() => void send()}
+                      className="ui-btn cursor-pointer justify-self-start px-3 py-2 text-sm disabled:cursor-default disabled:opacity-50"
+                    >
+                      {sendState === "sending"
+                        ? t("projectForm.sheetSending")
+                        : t("projectForm.sheetSendToComputer")}
+                    </button>
+                    {sendState === "sent" ? (
+                      <div role="status" className="text-ok text-xs">
+                        {t("projectForm.sheetSent")}
+                      </div>
+                    ) : sendState === "failed" ||
+                      sendState === "session-lost" ? (
+                      <div role="alert" className="text-danger text-xs">
+                        {t(
+                          sendState === "failed"
+                            ? "projectForm.sheetSendFailed"
+                            : "projectForm.sheetSendSignIn",
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </>
             ) : null}
           </div>

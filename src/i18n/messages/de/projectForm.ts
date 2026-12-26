@@ -226,6 +226,18 @@ export const projectFormDe = {
   "projectForm.sheetSeverityInfo": "Hinweis",
   "projectForm.sheetSeverityWarning": "Prüfen",
   "projectForm.sheetTake": "Foto aufnehmen",
+  "projectForm.sheetSendToComputer": "An meinen Computer senden",
+  "projectForm.sheetSending": "Wird gesendet …",
+  "projectForm.sheetSent":
+    "Gesendet. Am Computer unter „Neuer Plan → Vom Handy“ übernehmen.",
+  "projectForm.sheetSendFailed":
+    "Senden fehlgeschlagen. Bitte erneut versuchen.",
+  "projectForm.sheetSendSignIn": "Bitte zuerst anmelden, dann erneut senden.",
+  "projectForm.phoneInboxTitle": "Vom Handy",
+  "projectForm.phoneInboxUntitled": "Ohne Produktnummer",
+  "projectForm.phoneInboxIssues": "Hinweise: {count}",
+  "projectForm.phoneInboxApply": "Übernehmen",
+  "projectForm.phoneInboxRemove": "Entfernen",
   "projectForm.side.bottom": "vorne",
   "projectForm.side.left": "links",
   "projectForm.side.right": "rechts",

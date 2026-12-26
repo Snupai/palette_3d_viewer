@@ -42,6 +42,7 @@ import {
 import type { ProjectDialogSubmission } from "~/features/project/ProjectDialog";
 import { applySheetToFormValues } from "~/features/project/sheetImport";
 import { SheetPhotoImport } from "~/features/project/SheetPhotoImport";
+import { PhoneSheetInbox } from "~/features/project/PhoneSheetInbox";
 import { aiFeaturesEnabled } from "~/lib/aiFeatures";
 import type { PalletSheet } from "~/domain/sheetExtraction";
 import {
@@ -70,6 +71,8 @@ export type GuidedProjectFormProps = {
   onDirtyChange?: (dirty: boolean) => void;
   /** Relabels or disables the save buttons (server mode, #34). */
   saveButton?: SaveButtonState;
+  /** Signed in on the server: send sheets to, and take them from, other devices (ADR 0014). */
+  phoneSheets?: boolean;
 };
 
 function domId(base: string, path: string): string {
@@ -515,6 +518,7 @@ export function GuidedProjectForm({
   onSave,
   onDirtyChange,
   saveButton,
+  phoneSheets = false,
 }: GuidedProjectFormProps) {
   const saveLocked = saveButton?.disabledReason ?? null;
   const t = useT();
@@ -868,11 +872,16 @@ export function GuidedProjectForm({
             </div>
           ) : null}
 
+          {creating && aiFeaturesEnabled && phoneSheets ? (
+            <PhoneSheetInbox disabled={saving} onApply={applySheet} />
+          ) : null}
+
           {creating && aiFeaturesEnabled ? (
             <SheetPhotoImport
               disabled={saving}
               onBusyChange={setReadingSheet}
               onExtracted={({ sheet }) => applySheet(sheet)}
+              canSendToComputer={phoneSheets}
             />
           ) : null}
 

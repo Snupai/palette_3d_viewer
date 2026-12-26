@@ -49,6 +49,8 @@ export type PlanningCaseWorkbenchProps = {
   stackContent?: ReactNode;
   /** Downloads the saved plan's .rob file (shown once a stack is saved). */
   onDownloadRob?: () => void;
+  /** Extra action beside "Download .rob" in the finished plan (e.g. send to computer). */
+  finishedPlanAction?: ReactNode;
   loadingProject: boolean;
   error: string | null;
   statusMessage: string | null;
@@ -383,9 +385,12 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
                 ) ?? t("planningCase.yourPalletPlan")}
               </h1>
             </div>
-            <button className="ui-btn-primary" onClick={p.onDownloadRob}>
-              {t("planningCase.downloadRob")}
-            </button>
+            <div className="flex flex-wrap items-start justify-end gap-2">
+              {p.finishedPlanAction}
+              <button className="ui-btn-primary" onClick={p.onDownloadRob}>
+                {t("planningCase.downloadRob")}
+              </button>
+            </div>
           </div>
           <div className="fable-two-column">
             <div className="viewer-main">

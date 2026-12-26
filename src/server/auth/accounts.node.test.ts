@@ -12,7 +12,13 @@ import {
 } from "vitest";
 
 import type { OpenDatabase } from "../db/database";
-import { plannerRecords, sessions, users } from "../db/schema";
+import {
+  plannerRecords,
+  sentPlans,
+  sessions,
+  sheetDrafts,
+  users,
+} from "../db/schema";
 import { openMigratedTestDatabase } from "../db/testing";
 import { deleteUser } from "./deleteUser";
 import {
@@ -85,7 +91,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await database.db.execute(
-    sql`TRUNCATE ${sessions}, ${plannerRecords}, ${users}`,
+    sql`TRUNCATE ${sessions}, ${plannerRecords}, ${sheetDrafts}, ${sentPlans}, ${users}`,
   );
 });
 

@@ -32,6 +32,18 @@ export const planningCaseEn = {
   "planningCase.changeInputs": "Change inputs",
   "planningCase.yourPalletPlan": "Your pallet plan",
   "planningCase.downloadRob": "Download .rob",
+  "planningCase.sendToComputer": "Send to my computer",
+  "planningCase.sendingToComputer": "Sending …",
+  "planningCase.sentToComputer":
+    "Sent. On the computer, it appears under “From phone” to download the .rob.",
+  "planningCase.sendNotSaved":
+    "This plan isn't saved on the server. Please save it first.",
+  "planningCase.sendFailed": "Sending failed. Please try again.",
+  "planningCase.sendSignIn": "Please sign in first, then send again.",
+  "planningCase.sentPlansTitle": "From phone",
+  "planningCase.sentPlansUntitled": "No product number",
+  "planningCase.sentPlansOpen": "Open",
+  "planningCase.sentPlansRemove": "Remove",
   "planningCase.overview": "Plan overview",
   "planningCase.packageLwh": "Package L × W × H",
   "planningCase.pallet": "Pallet",

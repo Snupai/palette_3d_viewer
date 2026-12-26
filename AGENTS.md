@@ -39,7 +39,8 @@ storage/access/concurrency/import/HTTPS; 0009 supersedes 0001 with PostgreSQL in
 Docker/Podman; 0010 amends 0002/0007 with browser-local plans; 0011 amends 0006 with server
 record tombstones and version continuity across delete/recreate; 0012 amends 0011 so only
 the former creator or an admin may revive a deleted id. 0013 adds anonymous
-feedback (`/feedback`, `POST /api/feedback`, admin inbox on `/admin`) without sign-in. Changing a decision
+feedback (`/feedback`, `POST /api/feedback`, admin inbox on `/admin`) without sign-in;
+0014 adds per-user sheet drafts and finished plans sent from the phone ("Vom Handy", `/api/sheet-drafts`, `/api/sent-plans`). Changing a decision
 means writing a new ADR, not silently diverging. Domain terms (e.g.
 "Werkskatalog") are defined in `GLOSSARY.md` — use them consistently in code,
 UI, and docs.
@@ -91,7 +92,7 @@ domain logic into workspaces, `components` render.
   - `stack/` — layer composition, interlayers, capacity, `materialize.ts`.
   - `robotics/` — grip grouping, cycle materialization, frames/poses, reach & collision `checks`, `timeline`, `robExport`. `ur10eKinematics` holds UR10e DH FK, analytic 8-solution IK and the URDF link chain of `public/models/ur10e/ur10e.glb`; `ur10eCell` holds the bundled lift-cell installation (base from the CAD mount lowered 13.2 mm onto the carriage plate, lift 0–900 mm, measured `GRIPPER_FLANGE_TO_SUCTION_MM` = 131.4 mm and `GRIPPER_FLANGE_OFFSET_X_MM` = −50.9 mm along the tool X) and per-waypoint reach/limit/singularity/payload checks (warnings, `kinematics` phase). `planUr10eLayerLifts` fixes one lift height per layer for generic cycle routes. `urPalletizingProgram.ts` models the cell's controller program `Palette_test` (taught frames `Aufnahme`/`Palette_extend`, homes, `sichere_hoehe`, lift rule, movel/movej per step) and builds its route from the exported `.rob` grip values (`robGripForCycle`); `UR_PALETTE_TEST_INSTALLATION` prefers the program's arm configuration (controller joint 6 = model joint 6 + 90° for the gripper mount). For guided plans in the bundled cell, the simulation (`createRobotTimelineFromMoves`, `poseUrProgramSegment`) and the UR10e check (`features/robotics/cellKinematicsModel.ts`) both use this program route (`createBundledCellProgramRoute`); place Z comes from the planned stack, not the program's interlayer formula.
   - `project/` — project schema v2, migration, factory, pallet templates, equipment profiles.
-  - `sheetExtraction/` — sheet schema, prompt, validation; `lib/sheetExtraction/` handles model transport/config/evaluation, `/api/sheet-extraction` guards uploads and inference. Photos are not stored.
+  - `sheetExtraction/` — sheet schema, prompt, validation; `lib/sheetExtraction/` handles model transport/config/evaluation, `/api/sheet-extraction` guards uploads and inference. Photos are not stored. Signed-in users can send a read sheet to their account (`server/sheetDrafts/`, `/api/sheet-drafts`, client `features/project/sheetDraftsModel.ts`); the "Neuer Plan" form lists them as "Vom Handy" (ADR 0014).
   - `geometry/`, `formats/` — canonical rectangle math; MPB v1.
   - `palletTypes.ts`, `robParser`-adjacent helpers, `gripDependencies`, `layerPatternPreview`.
 - **`src/features/`** — workspaces and supporting flows: `project` (`PlannerProjectWorkspace` is the shell), `candidates`, `editor`, `stack`, `robotics`, `simulation`, `reporting`, `planning-case`, `planner`, `admin`, `auth`, `import`. Non-trivial state lives in a sibling `*Model.ts` that is unit-tested without rendering.
@@ -120,7 +121,7 @@ that must survive server rendering (report/preview markup) has to stay free of
 
 ## Testing Policy
 
-The suite contains 2055 tests in 200 files (2 tests and 1 file skipped) and is
+The suite contains 2102 tests in 208 files (2 tests and 1 file skipped) and is
 deliberately behaviour-first. Keep it that way:
 
 - **Test the model, not the DOM.** Prefer `*Model.ts` / domain unit tests. Reach for
