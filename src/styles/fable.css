@@ -1573,7 +1573,7 @@ details:has(> .report-sheet) {
   font-size: 17px;
   font-weight: 600;
 }
-/* One-time HMI token display (ADR 0013). */
+/* One-time HMI token display (ADR 0015). */
 .admin-issued {
   max-width: 560px;
   padding: 16px;

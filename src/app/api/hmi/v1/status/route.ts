@@ -3,7 +3,7 @@ import { z } from "zod";
 import { reportHmiStatus } from "~/server/hmi/hmiRepository";
 
 import { jsonNoStore, readJsonBody } from "../../../auth/responses";
-import { requireHmi } from "../hmiApi";
+import { requireHmi, withHmiWrite } from "../hmiApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,9 +32,11 @@ export async function POST(request: Request): Promise<Response> {
   if ("response" in json) return json.response;
   const parsed = statusSchema.safeParse(json.body);
   if (!parsed.success) return jsonNoStore({ error: "invalid_request" }, 400);
-  await reportHmiStatus(auth.db, auth.hmi.id, parsed.data);
-  return new Response(null, {
-    status: 204,
-    headers: { "cache-control": "no-store" },
+  return withHmiWrite(auth, async (tx) => {
+    await reportHmiStatus(tx, auth.hmi.id, parsed.data);
+    return new Response(null, {
+      status: 204,
+      headers: { "cache-control": "no-store" },
+    });
   });
 }

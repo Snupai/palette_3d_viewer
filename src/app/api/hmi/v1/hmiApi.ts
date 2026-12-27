@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { and, eq, isNull } from "drizzle-orm";
+import { hmiDevices } from "~/server/db/schema";
 import type { NextResponse } from "next/server";
 
 import type { PlannerDatabase } from "~/server/db/database";
@@ -38,9 +40,35 @@ export async function requireHmi(
     response.headers.set("retry-after", String(result.retryAfter));
     return { response };
   }
+  return { response: unauthorized() };
+}
+
+function unauthorized() {
   const response = jsonNoStore({ error: "unauthenticated" }, 401);
   response.headers.set("www-authenticate", 'Bearer realm="hmi"');
-  return { response };
+  return response;
+}
+
+/** Check the credential again after reading the body and hold the device
+ * lock through commit. Rotation and revocation must also take this lock. */
+export function withHmiWrite(
+  auth: { db: PlannerDatabase; hmi: AuthenticatedHmi },
+  write: (tx: PlannerDatabase) => Promise<Response>,
+): Promise<Response> {
+  return auth.db.transaction(async (tx) => {
+    const [active] = await tx
+      .select({ id: hmiDevices.id })
+      .from(hmiDevices)
+      .where(
+        and(
+          eq(hmiDevices.id, auth.hmi.id),
+          eq(hmiDevices.tokenHash, auth.hmi.tokenHash),
+          isNull(hmiDevices.revokedAt),
+        ),
+      )
+      .for("update");
+    return active ? write(tx) : unauthorized();
+  });
 }
 
 /** A list entry as the HMIs see it (no project version, no marker). */

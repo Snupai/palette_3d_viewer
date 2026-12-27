@@ -13,7 +13,11 @@ import {
   createHmiRateLimiter,
   setHmiRateLimiterForTesting,
 } from "~/server/hmi/hmiAuth";
-import { createHmi, revokeHmi } from "~/server/hmi/hmiRepository";
+import {
+  createHmi,
+  revokeHmi,
+  regenerateHmiToken,
+} from "~/server/hmi/hmiRepository";
 
 import { GET as downloadRob } from "./finals/[id]/rob/route";
 import { GET as listFinals } from "./finals/route";
@@ -78,6 +82,27 @@ function request(
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+/** Trigger an admin action after authentication, as the body is consumed. */
+function delayedPost(
+  path: string,
+  body: unknown,
+  beforeRead: () => Promise<unknown>,
+) {
+  const req = request("POST", path, {}, body);
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        await beforeRead();
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(body)));
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  Object.defineProperty(req, "body", { value: stream });
+  return req;
 }
 
 function params<T extends Record<string, string>>(value: T) {
@@ -312,6 +337,18 @@ describe("GET /api/hmi/v1/finals/:id/rob", () => {
 });
 
 describe("POST /api/hmi/v1/status", () => {
+  it("refuses a status report if the token changed while reading it", async () => {
+    const result = await postStatus(
+      delayedPost(
+        "/api/hmi/v1/status",
+        { activeFinalId: null, activeSha256: null, appVersion: "stale" },
+        () => regenerateHmiToken(database.db, hmiId),
+      ),
+    );
+    expect(result.status).toBe(401);
+    expect((await storedDevice()).appVersion).toBeNull();
+  });
+
   it("stores the active Fertigstand and app version: 204", async () => {
     const final = await mark("p1", "SKU 9", CRLF_ROB);
 
