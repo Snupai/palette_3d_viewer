@@ -10,15 +10,15 @@ import type {
 export const BUNDLED_ROBOT_CELL = {
   assetUrl: "/models/robot-cell/ur10-palletizer.glb",
   revision:
-    "sha256:71f726b56397a93cf953a14f5af8df9ead1969fd56761f1b6e792e8d3d803b7d",
+    "sha256:2b615d9bf84f02f230a66e83bfe58d60d6bb3f753d6605e85eb42233bcc182be",
   nodes: {
     root: "robot-cell",
     fixed: "cell-fixed",
     liftCarriage: "lift-carriage",
-    // The CAD arm is a flat group of baked part meshes ("Copy of Base/Link1..6"),
-    // not a joint chain, so it cannot be posed. Its node only supplies the
-    // mount frame of the articulated UR10e and stays hidden; the lift column
-    // itself lives under `cell-fixed` and therefore stays visible.
+    // This hidden node mounts the articulated UR10e. Each former CAD arm
+    // primitive retains only its two bounding corners and a degenerate
+    // triangle so Box3.setFromObject keeps the same camera framing.
+    // The bundled cell has no drawable static fallback.
     staticArm: "eSeries_UR10e_1",
   },
   // Articulated UR10e (Universal_Robots_ROS2_Description meshes, BSD-3; see

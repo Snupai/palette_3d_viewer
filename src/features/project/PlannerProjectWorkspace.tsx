@@ -57,6 +57,16 @@ import {
 } from "~/features/project/plannerRoute";
 import { PlannerWelcome } from "~/features/planner/PlannerWelcome";
 import { libraryRobDownload } from "~/features/project/projectRobDownload";
+import { ProjectFinalControls } from "~/features/project/ProjectFinalControls";
+import {
+  finalRequestErrorMessage,
+  loadProjectFinal,
+  markFinalBody,
+  markProjectFinal,
+  projectFinalControls,
+  withdrawProjectFinal,
+  type ProjectFinalState,
+} from "~/features/project/projectFinalModel";
 import { downloadText } from "~/lib/download";
 import { RoboticsWorkspace } from "~/features/robotics/RoboticsWorkspace";
 import {
@@ -86,7 +96,7 @@ import {
   solverCandidateToPatternPreview,
 } from "~/lib/previewAdapters";
 import { LanguageSwitcher } from "~/i18n/LanguageSwitcher";
-import { useT, type Translate } from "~/i18n";
+import { LOCALE_TAGS, useLocale, useT, type Translate } from "~/i18n";
 import { parseRobText } from "~/lib/robParser";
 import { CURRENT_PALLET_SCHEMA_VERSION } from "~/lib/palletPersistence";
 import { SessionMenu, usePlannerSession } from "~/features/auth/SessionMenu";
@@ -340,7 +350,21 @@ export function PlannerProjectWorkspace({
   }
   const routing = routingRef.current;
   const sessionControls = usePlannerSession(storageMode, fetchImpl);
-  const { session } = sessionControls;
+  const { session, markSessionLost } = sessionControls;
+  const activeSession = useRef(session);
+  activeSession.current = session;
+  const phoneFetch = useMemo<typeof fetch | undefined>(() => {
+    if (session.status !== "signed-in") return undefined;
+    return async (input, init) => {
+      // Another tab can replace the cookie without updating this workspace.
+      const headers = new Headers(init?.headers);
+      headers.set("x-planner-user-id", session.user.id);
+      const response = await (fetchImpl ?? fetch)(input, { ...init, headers });
+      if (response.status === 401 && activeSession.current === session)
+        markSessionLost();
+      return response;
+    };
+  }, [session, fetchImpl, markSessionLost]);
   /** What the session may do with a stored project (or a new one). */
   const newPlanOrigin = newWorkspacePlanOrigin(storageMode, session);
   const accessFor = (key: string | null | undefined): PlannerAccess => {
@@ -691,13 +715,8 @@ export function PlannerProjectWorkspace({
     const request = ++listRequest.current;
     setLoadingLibrary(true);
     try {
-      const result = await routing.list({
-        search,
-        projectNumber: projectNumberFilter,
-        productNumber: productNumberFilter,
-        sortBy,
-        sortDirection,
-      });
+      // PlanLibrary filters the loaded inventory without re-reading both stores.
+      const result = await routing.list({ sortBy, sortDirection });
       if (request !== listRequest.current) return;
       setProjects(result.projects);
       if (result.errors.length > 0)
@@ -730,14 +749,7 @@ export function PlannerProjectWorkspace({
     } finally {
       if (request === listRequest.current) setLoadingLibrary(false);
     }
-  }, [
-    productNumberFilter,
-    projectNumberFilter,
-    routing,
-    search,
-    sortBy,
-    sortDirection,
-  ]);
+  }, [routing, sortBy, sortDirection]);
 
   useEffect(() => {
     let active = true;
@@ -1309,14 +1321,18 @@ export function PlannerProjectWorkspace({
     return true;
   };
 
-  const selectProject = (id: string) => {
-    if (id === selectedId) {
+  const selectProject = (id: string, reload = false) => {
+    if (!reload && id === selectedId) {
       setShowWelcome(false);
       setProjectDrawerOpen(false);
       return;
     }
     if (!confirmDiscardUnsaved(t("project.action.switchProjects"))) return;
     discardUnsavedPlannerChanges();
+    if (reload) {
+      setDialogMode("closed");
+      if (id === selectedId) setProjectReloadToken((token) => token + 1);
+    }
     setGeneratorLaunchRequest(null);
     selectedProjectIdRef.current = id;
     setActiveStage(
@@ -1329,11 +1345,23 @@ export function PlannerProjectWorkspace({
     setSelectedId(id);
   };
 
-  /** The persisted project behind a library row; the open one wins. */
-  const libraryProject = (id: string): Project | null =>
-    selectedId === id
-      ? selectedProject
-      : (projects.find((entry) => routing.keyFor(entry) === id) ?? null);
+  const libraryProject = (
+    id: string,
+    action: "copy" | "delete" | "download",
+  ): Project | null => {
+    if (selectedId === id) {
+      if (
+        !loadingProject &&
+        selectedProject &&
+        routing.keyFor(selectedProject) === id
+      )
+        return selectedProject;
+      // Only copies can use a row while its selected version is still loading.
+      // An overwrite can refresh that row before the same id finishes loading.
+      if (action !== "copy") return null;
+    }
+    return projects.find((entry) => routing.keyFor(entry) === id) ?? null;
+  };
 
   const editProject = (id: string) => {
     navigationGeneration.current += 1;
@@ -1387,7 +1415,7 @@ export function PlannerProjectWorkspace({
   };
 
   const duplicate = async (id: string) => {
-    const source = libraryProject(id);
+    const source = libraryProject(id, "copy");
     if (!source || !confirmDiscardUnsaved(t("project.action.duplicate"))) {
       return;
     }
@@ -1437,7 +1465,7 @@ export function PlannerProjectWorkspace({
   };
 
   const saveAs = async (id: string) => {
-    const source = libraryProject(id);
+    const source = libraryProject(id, "copy");
     if (!source || !confirmDiscardUnsaved(t("project.action.saveAs"))) {
       return;
     }
@@ -1496,7 +1524,7 @@ export function PlannerProjectWorkspace({
 
   /** The library already confirmed the delete (inline step or Shift+click). */
   const remove = async (id: string) => {
-    const target = libraryProject(id);
+    const target = libraryProject(id, "delete");
     if (!target) return;
     if (!accessFor(id).canDelete) return;
     const isOpen = id === selectedId;
@@ -1553,34 +1581,50 @@ export function PlannerProjectWorkspace({
   };
 
   const downloadRob = (id: string) => {
-    const target = libraryProject(id);
-    if (!target) return;
+    const target = libraryProject(id, "download");
+    if (target) setError(downloadProjectRob(target));
+  };
+
+  const downloadProjectRob = (target: Project) => {
     setError(null);
     setStatusMessage(null);
     const result = libraryRobDownload(target, t);
     if (!result.ok) {
-      setError(
-        t("project.error.robDownloadFailed", { message: result.message }),
-      );
-      return;
+      return t("project.error.robDownloadFailed", { message: result.message });
     }
     downloadText(result.text, result.fileName);
     setStatusMessage(
       t("project.status.downloaded", { fileName: result.fileName }),
     );
+    return null;
   };
 
   /** "Vom Handy": finished plans sent from the phone (ADR 0014). */
+  const sentKey = (id: string) => routing.key({ origin: "server", id });
+  const downloadSentPlan = async (id: string) => {
+    try {
+      const result = await routing.load(sentKey(id));
+      if (activeSession.current !== session) return null;
+      if (result.project) return downloadProjectRob(result.project);
+      return (
+        diagnosticText(result.diagnostics) ||
+        t("project.error.reopenMissing", { id })
+      );
+    } catch (cause) {
+      if (activeSession.current !== session) return null;
+      return (
+        sessionLossMessage(cause) ?? t("project.error.reopenFailedGeneric")
+      );
+    }
+  };
   const sentPlansInbox = (framed: boolean) =>
-    session.status === "signed-in" ? (
+    phoneFetch && session.status === "signed-in" ? (
       <SentPlansInbox
+        key={session.user.id}
+        fetchImpl={phoneFetch}
         framed={framed}
-        keyFor={(projectId) => {
-          const key = routing.key({ origin: "server", id: projectId });
-          return libraryProject(key) ? key : null;
-        }}
-        onDownloadRob={downloadRob}
-        onOpen={selectProject}
+        onDownloadRob={downloadSentPlan}
+        onOpen={(id) => selectProject(sentKey(id), true)}
       />
     ) : null;
 
@@ -2414,6 +2458,137 @@ export function PlannerProjectWorkspace({
     setBackupRevision((revision) => revision + 1);
   };
 
+  // Fertigstand of the open plan (ADR 0015). Only server-stored plans have
+  // one; the `.rob` frozen by marking is the one the download produces.
+  const { locale } = useLocale();
+  const finalFetch = fetchImpl ?? fetch;
+  const selectedOrigin = selectedId
+    ? routing.reference(selectedId).origin
+    : null;
+  const savedVersion =
+    selectedProject &&
+    loadedVersionRef.current?.projectId === selectedProject.id
+      ? loadedVersionRef.current.version
+      : null;
+  const finalTargetId =
+    storageMode === "server" && selectedOrigin === "server" && selectedProject
+      ? selectedProject.id
+      : null;
+  const [finalRead, setFinalRead] = useState<{
+    projectId: string;
+    state: ProjectFinalState;
+  } | null>(null);
+  const [finalBusy, setFinalBusy] = useState(false);
+  const [finalReloadToken, setFinalReloadToken] = useState(0);
+  useEffect(() => {
+    if (!finalTargetId) return;
+    let current = true;
+    void loadProjectFinal(finalFetch, finalTargetId).then((result) => {
+      if (!current) return;
+      setFinalRead({
+        projectId: finalTargetId,
+        state: result.ok
+          ? { status: "loaded", final: result.final }
+          : { status: "failed" },
+      });
+    });
+    return () => {
+      current = false;
+    };
+  }, [finalFetch, finalTargetId, finalReloadToken, projectReloadToken]);
+  const finalDownload = useMemo(
+    () =>
+      finalTargetId && selectedProject && savedVersion !== null
+        ? libraryRobDownload(selectedProject, t)
+        : null,
+    [finalTargetId, savedVersion, selectedProject, t],
+  );
+  const finalControls =
+    finalDownload && selectedProject
+      ? projectFinalControls(
+          {
+            storageMode,
+            origin: selectedOrigin,
+            session,
+            savedVersion,
+            hasUnsavedChanges,
+            download: finalDownload,
+            state:
+              finalRead?.projectId === selectedProject.id
+                ? finalRead.state
+                : { status: "loading" },
+            busy: finalBusy,
+          },
+          t,
+          (iso) =>
+            new Intl.DateTimeFormat(LOCALE_TAGS[locale], {
+              dateStyle: "short",
+              timeStyle: "short",
+            }).format(new Date(iso)),
+        )
+      : ({ visible: false } as const);
+  const currentFinal =
+    finalRead?.projectId === selectedProject?.id &&
+    finalRead?.state.status === "loaded"
+      ? finalRead.state.final
+      : null;
+
+  /** A failed mark or withdraw: explain it; 401 ends the session. */
+  const finalRequestFailed = (
+    result: Parameters<typeof finalRequestErrorMessage>[0],
+    message: string | null,
+  ) => {
+    if (result === "unauthenticated") sessionControls.markSessionLost();
+    if (result === "conflict" || result === "not-found")
+      setFinalReloadToken((token) => token + 1);
+    setError(finalRequestErrorMessage(result, message, t));
+  };
+
+  const markAsFinal = async () => {
+    if (!selectedProject || savedVersion === null || !finalDownload) return;
+    const body = markFinalBody(selectedProject, savedVersion, finalDownload, t);
+    if (!body || finalBusy) return;
+    const key = selectedProjectIdRef.current;
+    setFinalBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    const result = await markProjectFinal(finalFetch, body);
+    setFinalBusy(false);
+    if (selectedProjectIdRef.current !== key) return;
+    if (!result.ok) {
+      finalRequestFailed(result.error, result.message);
+      return;
+    }
+    setFinalRead({
+      projectId: body.recordId,
+      state: { status: "loaded", final: result.final },
+    });
+    setStatusMessage(
+      t("project.final.status.marked", { name: result.final.name }),
+    );
+  };
+
+  const withdrawFinal = async () => {
+    if (!currentFinal || finalBusy) return;
+    const final = currentFinal;
+    const key = selectedProjectIdRef.current;
+    setFinalBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    const result = await withdrawProjectFinal(finalFetch, final.id);
+    setFinalBusy(false);
+    if (selectedProjectIdRef.current !== key) return;
+    if (!result.ok) {
+      finalRequestFailed(result.error, result.message);
+      return;
+    }
+    setFinalRead({
+      projectId: final.recordId,
+      state: { status: "loaded", final: null },
+    });
+    setStatusMessage(t("project.final.status.withdrawn", { name: final.name }));
+  };
+
   const createNew = () => {
     if (!generalAccess.canCreate) return;
     if (!confirmDiscardUnsaved(t("project.action.createPlan"))) return;
@@ -2748,12 +2923,28 @@ export function PlannerProjectWorkspace({
                 ? () => downloadRob(routing.keyFor(selectedProject))
                 : undefined
             }
+            finalControls={(canMark) =>
+              finalControls.visible && (canMark || finalControls.withdraw) ? (
+                <ProjectFinalControls
+                  controls={
+                    canMark ? finalControls : { ...finalControls, mark: null }
+                  }
+                  onMark={() => void markAsFinal()}
+                  onWithdraw={() => void withdrawFinal()}
+                />
+              ) : undefined
+            }
             finishedPlanAction={
-              session.status === "signed-in" &&
-              selectedProject &&
-              routing.reference(routing.keyFor(selectedProject)).origin ===
-                "server" ? (
-                <SendPlanToComputer projectId={selectedProject.id} />
+              phoneFetch &&
+              finalTargetId &&
+              savedVersion !== null &&
+              !loadingProject ? (
+                <SendPlanToComputer
+                  key={finalTargetId}
+                  projectId={finalTargetId}
+                  fetchImpl={phoneFetch}
+                  disabled={hasUnsavedChanges}
+                />
               ) : undefined
             }
             loadingProject={loadingProject}
@@ -3034,7 +3225,7 @@ export function PlannerProjectWorkspace({
           inline
           initialSection={inputSection}
           {...{ onDirtyChange: markInputsDirty }}
-          phoneSheets={session.status === "signed-in"}
+          phoneFetch={phoneFetch}
           open={dialogMode !== "closed"}
           project={dialogMode === "edit" ? workspaceProject : null}
           saveButton={

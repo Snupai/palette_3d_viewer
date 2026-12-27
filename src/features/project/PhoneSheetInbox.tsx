@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { usePhoneInbox } from "./usePhoneInbox";
 
 import type { PalletSheet } from "~/domain/sheetExtraction";
 import { useLocale } from "~/i18n";
@@ -11,47 +11,26 @@ import {
   type SheetDraft,
 } from "~/features/project/sheetDraftsModel";
 
-/** New sheets sent from the phone show up within this time. */
-const POLL_MS = 15_000;
+async function load(fetchImpl: typeof fetch): Promise<SheetDraft[] | null> {
+  const result = await loadSheetDrafts(fetchImpl);
+  return result.ok ? result.drafts : null;
+}
 
-/**
- * "Vom Handy" (ADR 0014): sheets the signed-in user sent from another device.
- * "Übernehmen" fills the form and removes the draft. Renders nothing while
- * there are none, and is hidden on phone widths (below `md`), where the
- * photo import's "Take photo" button shows instead.
- */
 export function PhoneSheetInbox({
+  fetchImpl,
   disabled = false,
   onApply,
 }: {
+  fetchImpl: typeof fetch;
   disabled?: boolean;
   onApply: (sheet: PalletSheet) => void;
 }) {
   const { t, tag } = useLocale();
-  const [drafts, setDrafts] = useState<SheetDraft[]>([]);
-
-  const refresh = useCallback(async () => {
-    const result = await loadSheetDrafts(fetch);
-    if (result.ok) setDrafts(result.drafts);
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), POLL_MS);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [refresh]);
-
-  const remove = (id: string) => {
-    setDrafts((current) => current.filter((draft) => draft.id !== id));
-    void removeSheetDraft(fetch, id);
-  };
+  const {
+    items: drafts,
+    remove,
+    removeFailed,
+  } = usePhoneInbox(fetchImpl, load, removeSheetDraft);
 
   if (drafts.length === 0) return null;
 
@@ -64,6 +43,11 @@ export function PhoneSheetInbox({
       <h2 className="text-ink text-sm font-semibold">
         {t("projectForm.phoneInboxTitle")} ({drafts.length})
       </h2>
+      {removeFailed && (
+        <p role="alert" className="text-danger text-sm">
+          {t("planningCase.inboxRemoveFailed")}
+        </p>
+      )}
       <ul className="grid gap-2">
         {drafts.map((draft) => (
           <li
@@ -90,7 +74,7 @@ export function PhoneSheetInbox({
                 className="ui-btn cursor-pointer px-3 py-1 text-sm disabled:cursor-wait disabled:opacity-50"
                 onClick={() => {
                   onApply(draft.sheet);
-                  remove(draft.id);
+                  void remove(draft.id);
                 }}
               >
                 {t("projectForm.phoneInboxApply")}
@@ -98,7 +82,7 @@ export function PhoneSheetInbox({
               <button
                 type="button"
                 className="ui-btn cursor-pointer px-3 py-1 text-sm"
-                onClick={() => remove(draft.id)}
+                onClick={() => void remove(draft.id)}
               >
                 {t("projectForm.phoneInboxRemove")}
               </button>

@@ -8,7 +8,13 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as download from "~/lib/download";
+import { savedPalletToProject } from "~/lib/projectAdapters";
+import { parseRobText } from "~/lib/robParser";
+import { CURRENT_PALLET_SCHEMA_VERSION } from "~/lib/palletPersistence";
 import { IDBFactory } from "fake-indexeddb";
+import { exportProjectPackageJson } from "~/lib/projectPackage";
+import { WorkspaceRepositoryModel } from "~/features/project/workspaceRepositoryModel";
 import { BrowserLocalPlannerStorage } from "~/lib/browserPlanStorage";
 import { PROJECTS_STORE_NAME } from "~/lib/plannerDatabase";
 import { createProject, updateProject } from "~/domain/project/projectFactory";
@@ -1690,6 +1696,24 @@ describe("PlannerProjectWorkspace editor integration", () => {
     expect(labelSides(storage)).toEqual([["right", 1]]);
   });
 
+  it("searches the loaded library even if the connection drops", async () => {
+    const { repository } = await repositoryWithProject();
+    render(<PlannerProjectWorkspace repository={repository} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Vorhandene Pläne ansehen/ }),
+    );
+    await screen.findByRole("heading", { name: "M5-EDITOR" });
+    const list = vi
+      .spyOn(repository, "listProjects")
+      .mockRejectedValue(new Error("offline"));
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "absent" } });
+    expect(screen.queryByRole("heading", { name: "M5-EDITOR" })).toBeNull();
+    fireEvent.change(search, { target: { value: "m5-ed" } });
+    expect(screen.getByRole("heading", { name: "M5-EDITOR" })).toBeTruthy();
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it("disables the finished plan's editing actions without a session (server mode)", async () => {
     const { repository } = await repositoryWithProject();
     const anonymousFetch: typeof fetch = async (input) => {
@@ -1796,6 +1820,212 @@ describe("PlannerProjectWorkspace editor integration", () => {
     ).toBeTruthy();
   });
 
+  it("copies a server plan from the library while that plan is still loading", async () => {
+    const { repository } = await repositoryWithProject();
+    const browserRepository = new ProjectRepository(
+      new MemoryPlannerRecordStorage(),
+    );
+    // The library preselects its first plan; its content never arrives here.
+    const load = vi
+      .spyOn(repository, "getProject")
+      .mockReturnValue(new Promise(() => undefined));
+    render(
+      <PlannerProjectWorkspace
+        repository={repository}
+        browserRepository={browserRepository}
+        storageMode="server"
+        fetchImpl={async () => new Response(null, { status: 401 })}
+      />,
+    );
+    await screen.findByText("Nicht angemeldet");
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Vorhandene Pläne ansehen/ }),
+    );
+    const copy = await screen.findByRole("button", {
+      name: "In diesem Browser kopieren",
+    });
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    fireEvent.click(copy);
+
+    await waitFor(async () =>
+      expect(
+        (await browserRepository.listProjects()).projects.map(
+          ({ projectNumber }) => projectNumber,
+        ),
+      ).toEqual(["M5-EDITOR Kopie"]),
+    );
+  });
+
+  it("duplicates the refreshed row while an overwrite reloads the same id", async () => {
+    const { project, repository } = await repositoryWithProject();
+    const load = vi.spyOn(WorkspaceRepositoryModel.prototype, "load");
+    render(<PlannerProjectWorkspace repository={repository} />);
+    await openSavedPlan();
+    await screen.findByRole("heading", { name: "M5-EDITOR" });
+    fireEvent.click(screen.getByRole("button", { name: "Pläne" }));
+    load.mockClear().mockReturnValue(new Promise(() => undefined));
+    fireEvent.change(await screen.findByLabelText("Bei gleichem Projekt"), {
+      target: { value: "overwrite" },
+    });
+    const text = async () =>
+      exportProjectPackageJson({
+        projects: [{ ...project, productNumber: "NEW-PRODUCT" }],
+      });
+    fireEvent.change(document.querySelector('input[accept*=".json"]')!, {
+      target: { files: [{ text }] },
+    });
+    await screen.findByRole("heading", { name: "NEW-PRODUCT" });
+    await waitFor(() => expect(load).toHaveBeenCalledWith(project.id));
+    fireEvent.click(screen.getByText("Duplizieren"));
+    await waitFor(async () => {
+      const { projects } = await repository.listProjects();
+      expect(
+        projects.find((entry) => entry.id !== project.id)?.productNumber,
+      ).toBe("NEW-PRODUCT");
+    });
+  });
+
+  it("downloads a newly sent plan outside the library and opens it after confirming unsaved inputs", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const { repository } = await repositoryWithProject();
+    const browserRepository = new ProjectRepository(
+      new MemoryPlannerRecordStorage(),
+    );
+    const saveFile = vi
+      .spyOn(download, "downloadText")
+      .mockImplementation(() => undefined);
+    let plans = [
+      {
+        id: "initial",
+        projectId: "existing",
+        createdAt: "2026-03-01T10:00:00Z",
+        title: "Earlier send",
+      },
+    ];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (input === "/api/sent-plans") return Response.json({ plans });
+      if (input === "/api/sheet-drafts") return Response.json({ drafts: [] });
+      if (typeof input === "string" && input.startsWith("/api/finals"))
+        return Response.json({ finals: [] });
+      return signedInFetch(input, init);
+    };
+    window.history.replaceState(null, "", "/new");
+    render(
+      <PlannerProjectWorkspace
+        repository={repository}
+        browserRepository={browserRepository}
+        storageMode="server"
+        fetchImpl={fetchImpl}
+      />,
+    );
+    const field = await screen.findByLabelText("Artikelnummer");
+    const earlier = await screen.findByText("Earlier send");
+    const region = within(earlier.closest("section")!);
+    const missing = await repository.getProject("existing");
+    let finish!: () => void;
+    vi.spyOn(repository, "getProject").mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve(missing);
+      }),
+    );
+    fireEvent.click(region.getByRole("button", { name: ".rob herunterladen" }));
+    plans = [];
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(screen.queryByText("Earlier send")).toBeNull());
+    await act(async () => finish());
+    const empty = within(
+      await screen.findByRole("region", { name: "Vom Handy" }),
+    );
+    expect(empty.getByRole("alert").textContent).toContain("existing");
+    fireEvent.click(empty.getByRole("button", { name: "Schließen" }));
+    expect(screen.queryByRole("region", { name: "Vom Handy" })).toBeNull();
+    fireEvent.change(field, { target: { value: "UNSAVED" } });
+    await repository.saveProject(
+      savedPalletToProject({
+        schemaVersion: CURRENT_PALLET_SCHEMA_VERSION,
+        id: "new-phone",
+        name: "phone.rob",
+        createdAt: 1,
+        rawText: referenceRob,
+        originalRawText: referenceRob,
+        data: parseRobText(referenceRob),
+      }),
+    );
+    plans = [
+      {
+        id: "sent",
+        projectId: "new-phone",
+        createdAt: "2026-03-01T10:00:00Z",
+        title: "phone",
+      },
+    ];
+    fireEvent(document, new Event("visibilitychange"));
+    await screen.findByText("phone");
+    const inbox = within(
+      await screen.findByRole("region", { name: "Vom Handy" }),
+    );
+    fireEvent.click(inbox.getByRole("button", { name: ".rob herunterladen" }));
+    await waitFor(() =>
+      expect(saveFile).toHaveBeenCalledWith(referenceRob, "phone.rob"),
+    );
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    fireEvent.click(inbox.getByRole("button", { name: "Öffnen" }));
+    expect(field).toHaveProperty("value", "UNSAVED");
+    fireEvent.click(inbox.getByRole("button", { name: "Öffnen" }));
+    await screen.findByRole("heading", { name: "phone" });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText("Artikelnummer")).toBeNull();
+  });
+
+  it("keeps a failed removal visible and clears the phone inbox when the session expires", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const repository = new ProjectRepository(new MemoryPlannerRecordStorage());
+    let status = 500;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (init?.method === "DELETE") return new Response(null, { status });
+      if (input === "/api/sent-plans")
+        return Response.json({
+          plans: [
+            {
+              id: "s",
+              projectId: "p",
+              createdAt: "2026-03-01T10:00:00Z",
+              title: "Private",
+            },
+          ],
+        });
+      return signedInFetch(input, init);
+    };
+    render(
+      <PlannerProjectWorkspace
+        repository={repository}
+        browserRepository={
+          new ProjectRepository(new MemoryPlannerRecordStorage())
+        }
+        storageMode="server"
+        fetchImpl={fetchImpl}
+      />,
+    );
+    const remove = await screen.findByRole("button", { name: "Entfernen" });
+    fireEvent.click(remove);
+    await screen.findByText(/Eintrag konnte nicht entfernt/);
+    expect(screen.getByText("Private")).toBeTruthy();
+    status = 401;
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByText("Private")).toBeNull());
+  });
+
   it("opens a .rob file as the current plan instead of attaching a reference", async () => {
     const { project, repository } = await repositoryWithProject();
 
@@ -1832,8 +2062,9 @@ describe("PlannerProjectWorkspace editor integration", () => {
       ),
     ).toBeTruthy();
     expect(await screen.findAllByText("Importierter Plan")).toHaveLength(1);
+    // The header names the plan before its content has loaded.
     expect(
-      screen.getByRole("heading", { name: "Plan im Überblick" }),
+      await screen.findByRole("heading", { name: "Plan im Überblick" }),
     ).toBeTruthy();
     expect(
       screen.queryByRole("navigation", { name: "Planning workflow" }),

@@ -40,6 +40,8 @@ export const planningCaseEn = {
     "This plan isn't saved on the server. Please save it first.",
   "planningCase.sendFailed": "Sending failed. Please try again.",
   "planningCase.sendSignIn": "Please sign in first, then send again.",
+  "planningCase.inboxRemoveFailed":
+    "Could not remove the entry. Please try again.",
   "planningCase.sentPlansTitle": "From phone",
   "planningCase.sentPlansUntitled": "No product number",
   "planningCase.sentPlansOpen": "Open",

@@ -97,6 +97,8 @@ describe("cached gripper model", () => {
     const material = secondMesh.material as THREE.MeshPhongMaterial;
     expect(material.opacity).toBe(0.3);
     expect(material.transparent).toBe(true);
+    expect(material.side).toBe(THREE.DoubleSide);
+    expect(material.forceSinglePass).toBe(true);
 
     const secondGeometryDispose = vi.spyOn(secondMesh.geometry, "dispose");
     first.dispose();

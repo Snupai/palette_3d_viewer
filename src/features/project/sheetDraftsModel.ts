@@ -1,4 +1,8 @@
-import type { PalletSheet, SheetIssue } from "~/domain/sheetExtraction";
+import type {
+  PalletSheet,
+  RawPalletSheet,
+  SheetIssue,
+} from "~/domain/sheetExtraction";
 
 /**
  * "Vom Handy" (ADR 0014): a sheet read on one device waits on the server for
@@ -33,7 +37,7 @@ function isDraft(value: unknown): value is SheetDraft {
 /** `POST /api/sheet-drafts`. */
 export async function sendSheetDraft(
   fetchImpl: Fetch,
-  sheet: PalletSheet,
+  sheet: RawPalletSheet,
 ): Promise<{ ok: true } | { ok: false; reason: SheetDraftFailure }> {
   try {
     const response = await fetchImpl("/api/sheet-drafts", {

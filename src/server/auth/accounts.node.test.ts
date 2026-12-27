@@ -13,9 +13,12 @@ import {
 
 import type { OpenDatabase } from "../db/database";
 import {
+  hmiDevices,
+  hmiProposals,
+  planFinals,
   plannerRecords,
-  sentPlans,
   sessions,
+  sentPlans,
   sheetDrafts,
   users,
 } from "../db/schema";
@@ -91,7 +94,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await database.db.execute(
-    sql`TRUNCATE ${sessions}, ${plannerRecords}, ${sheetDrafts}, ${sentPlans}, ${users}`,
+    sql`TRUNCATE ${sessions}, ${hmiProposals}, ${hmiDevices}, ${planFinals}, ${plannerRecords}, ${sentPlans}, ${sheetDrafts}, ${users}`,
   );
 });
 

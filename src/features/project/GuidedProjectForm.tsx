@@ -72,7 +72,7 @@ export type GuidedProjectFormProps = {
   /** Relabels or disables the save buttons (server mode, #34). */
   saveButton?: SaveButtonState;
   /** Signed in on the server: send sheets to, and take them from, other devices (ADR 0014). */
-  phoneSheets?: boolean;
+  phoneFetch?: typeof fetch;
 };
 
 function domId(base: string, path: string): string {
@@ -518,7 +518,7 @@ export function GuidedProjectForm({
   onSave,
   onDirtyChange,
   saveButton,
-  phoneSheets = false,
+  phoneFetch,
 }: GuidedProjectFormProps) {
   const saveLocked = saveButton?.disabledReason ?? null;
   const t = useT();
@@ -872,8 +872,12 @@ export function GuidedProjectForm({
             </div>
           ) : null}
 
-          {creating && aiFeaturesEnabled && phoneSheets ? (
-            <PhoneSheetInbox disabled={saving} onApply={applySheet} />
+          {creating && aiFeaturesEnabled && phoneFetch ? (
+            <PhoneSheetInbox
+              fetchImpl={phoneFetch}
+              disabled={saving || readingSheet}
+              onApply={applySheet}
+            />
           ) : null}
 
           {creating && aiFeaturesEnabled ? (
@@ -881,7 +885,7 @@ export function GuidedProjectForm({
               disabled={saving}
               onBusyChange={setReadingSheet}
               onExtracted={({ sheet }) => applySheet(sheet)}
-              canSendToComputer={phoneSheets}
+              phoneFetch={phoneFetch}
             />
           ) : null}
 

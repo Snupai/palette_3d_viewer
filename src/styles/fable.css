@@ -690,6 +690,26 @@ h3 {
 .viewer-heading h1 {
   font-size: 34px;
 }
+.viewer-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 10px;
+}
+.final-controls {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  max-width: 360px;
+}
+.final-controls-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: right;
+  color: var(--muted);
+}
 .tool-content {
   overflow: auto;
   min-width: 0;
@@ -1551,6 +1571,20 @@ details:has(> .report-sheet) {
   gap: 12px;
   max-width: 420px;
 }
+.admin-subheading {
+  font-size: 17px;
+  font-weight: 600;
+}
+/* One-time HMI token display (ADR 0015). */
+.admin-issued {
+  max-width: 560px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.admin-token {
+  font-family: var(--font-mono);
+}
 /* Page-level label size, like `.filter-content label`; the shared Field is drawer-sized. */
 .admin-form > label,
 .session-form > label {
@@ -1799,4 +1833,100 @@ details:has(> .report-sheet) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.45;
+}
+
+/* Full-page sign-in (`/login`) and the HMI QR page (`/hmi/[hmiId]`, ADR 0015):
+   both are reached on phones, so they stay one narrow column. */
+.login-page,
+.hmi-page {
+  max-width: 640px;
+  display: grid;
+  gap: 20px;
+}
+.login-page > .page-intro,
+.hmi-page > .page-intro {
+  margin-bottom: 0;
+}
+.hmi-signin {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+}
+.hmi-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 15px;
+}
+.hmi-connection {
+  font-weight: 600;
+}
+.hmi-connection--online {
+  color: var(--ok);
+}
+.hmi-connection--revoked {
+  color: var(--danger);
+}
+.hmi-proposal {
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.hmi-proposal .admin-heading {
+  margin-bottom: 0;
+}
+.hmi-proposal-name {
+  font-weight: 600;
+}
+.hmi-proposal-state--accepted {
+  color: var(--ok);
+}
+.hmi-proposal-state--rejected {
+  color: var(--danger);
+}
+.hmi-proposal button {
+  justify-self: start;
+}
+.hmi-final-list {
+  display: grid;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.hmi-final-list li + li {
+  border-top: 1px solid var(--line);
+}
+.hmi-final {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  align-items: center;
+  min-height: 56px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.hmi-final:hover {
+  background: var(--surface-hover);
+}
+.hmi-final input {
+  grid-row: span 2;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.hmi-final-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.hmi-final-file {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hmi-propose {
+  display: grid;
+  gap: 8px;
+}
+.hmi-propose p {
+  font-size: 14px;
 }

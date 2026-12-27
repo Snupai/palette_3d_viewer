@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { PROJECTS_STORE_NAME } from "~/lib/plannerDatabase";
 import type { PlannerDatabase } from "~/server/db/database";
-import { plannerRecords, sentPlans } from "~/server/db/schema";
+import { plannerRecords, sentPlans, users } from "~/server/db/schema";
 
 /** A plan nobody picked up leaves the list after this long (ADR 0014). */
 export const SENT_PLAN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -48,7 +48,8 @@ async function liveProject(db: PlannerDatabase, projectId: string) {
         eq(plannerRecords.id, projectId),
         eq(plannerRecords.deleted, false),
       ),
-    );
+    )
+    .for("share");
   return row ?? null;
 }
 
@@ -62,10 +63,16 @@ export async function addSentPlan(
   input: z.output<typeof sentPlanSubmissionSchema>,
   now: Date,
 ): Promise<SentPlan | null> {
-  const project = await liveProject(db, input.projectId);
-  if (!project) return null;
-  const id = randomUUID();
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
+    // Serialize the retention check for all sends by this account.
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
+    const project = await liveProject(tx, input.projectId);
+    if (!project) return null;
+    const id = randomUUID();
     await tx
       .delete(sentPlans)
       .where(
@@ -75,16 +82,12 @@ export async function addSentPlan(
         ),
       );
     await tx
-      .delete(sentPlans)
-      .where(
-        and(
-          eq(sentPlans.userId, userId),
-          eq(sentPlans.projectId, input.projectId),
-        ),
-      );
-    await tx
       .insert(sentPlans)
-      .values({ id, userId, projectId: input.projectId, createdAt: now });
+      .values({ id, userId, projectId: input.projectId, createdAt: now })
+      .onConflictDoUpdate({
+        target: [sentPlans.userId, sentPlans.projectId],
+        set: { id, createdAt: now },
+      });
     const overflow = await tx
       .select({ id: sentPlans.id })
       .from(sentPlans)
@@ -94,13 +97,13 @@ export async function addSentPlan(
     for (const row of overflow) {
       await tx.delete(sentPlans).where(eq(sentPlans.id, row.id));
     }
+    return {
+      id,
+      projectId: input.projectId,
+      title: titleOf(project.json),
+      createdAt: now,
+    };
   });
-  return {
-    id,
-    projectId: input.projectId,
-    title: titleOf(project.json),
-    createdAt: now,
-  };
 }
 
 /**

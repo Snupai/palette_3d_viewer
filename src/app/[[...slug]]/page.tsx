@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { DocAlignerPrefetch } from "~/features/project/DocAlignerPrefetch";
 import { PlannerProjectWorkspace } from "~/features/project/PlannerProjectWorkspace";
 import { useT } from "~/i18n";
 export default function HomePage() {
@@ -11,6 +12,7 @@ export default function HomePage() {
       <span className="sr-only" aria-live="polite">
         {hasUnsavedChanges ? t("shell.unsaved") : t("shell.saved")}
       </span>
+      <DocAlignerPrefetch />
     </main>
   );
 }

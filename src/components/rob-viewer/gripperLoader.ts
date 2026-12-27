@@ -59,6 +59,9 @@ export function prepareGripperModel(object: THREE.Object3D): THREE.Group {
         mat.transparent = true;
         mat.opacity = 0.3;
         mat.depthWrite = false;
+        // Draw both sides of the translucent marker together. Otherwise Three
+        // switches shader variants twice per CAD part on every frame.
+        mat.forceSinglePass = true;
         if ("wireframe" in mat) {
           (mat as THREE.MeshPhongMaterial).wireframe = false;
         }

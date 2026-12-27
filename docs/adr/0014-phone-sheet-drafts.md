@@ -29,8 +29,11 @@ Decisions:
 
 - **User-based, not device pairing.** A draft belongs to exactly one user and
   only that user lists or deletes it (other users get 404). Admins have no
-  special access. Deleting the user cascades to their drafts.
-- **No photo leaves the extraction.** Only the read values (`PalletSheet`) are
+  special access. Each inbox request includes the displayed account ID in
+  `X-Planner-User-Id`. A missing ID or a mismatch with the authenticated
+  session returns 401, including after an account switch in another tab.
+  Deleting the user cascades to their drafts.
+- **No photo leaves the extraction.** Only the parsed fields (`RawPalletSheet`) are
   stored, so the rule "photos are not stored" still holds. The server parses
   the sheet leniently and validates it again (`validatePalletSheet`), and
   validates it again on every read; issues are never taken from the client.

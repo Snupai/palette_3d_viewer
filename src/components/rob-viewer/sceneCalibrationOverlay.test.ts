@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import * as THREE from "three";
 import type { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { describe, expect, it, vi } from "vitest";

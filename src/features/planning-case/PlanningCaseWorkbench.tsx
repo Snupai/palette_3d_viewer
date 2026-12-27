@@ -49,6 +49,8 @@ export type PlanningCaseWorkbenchProps = {
   stackContent?: ReactNode;
   /** Downloads the saved plan's .rob file (shown once a stack is saved). */
   onDownloadRob?: () => void;
+  /** Fertigstand buttons shown next to the .rob download (ADR 0015). */
+  finalControls?: (canMark: boolean) => ReactNode;
   /** Extra action beside "Download .rob" in the finished plan (e.g. send to computer). */
   finishedPlanAction?: ReactNode;
   loadingProject: boolean;
@@ -171,13 +173,10 @@ function GripLimitControl({
 export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
   const t = useT();
   const { project, activeStage: stage } = p;
-  const imported =
-    project?.source.kind === "rob-import" &&
-    !projectNeedsGeometryReview(project);
+  const reviewing = projectNeedsGeometryReview(project);
+  const imported = project?.source.kind === "rob-import" && !reviewing;
   const stackSaved =
-    project !== null &&
-    !projectNeedsGeometryReview(project) &&
-    stackLayerCount(project) > 0;
+    project !== null && !reviewing && stackLayerCount(project) > 0;
   const d = project?.package.dimensionsMm;
   const physicalBounds = project?.pallet
     ? {
@@ -210,6 +209,11 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
     }
   }, [composerLikely, composerUsed]);
   const savedPalletData = p.savedPalletData ?? p.currentPalletData;
+  const showingSavedPlan =
+    stage !== "generate" &&
+    !composerVisible &&
+    (imported || stage === "stack") &&
+    !!savedPalletData;
   const preview = (
     <aside className="fable-stage">
       <h3>
@@ -290,6 +294,7 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
           {p.error}
         </div>
       )}
+      {!showingSavedPlan && p.finalControls?.(false)}
       {project && !imported ? (
         <div hidden={stage !== "generate"}>
           <div className="fable-two-column">
@@ -373,8 +378,7 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
       {p.stackContent && (composerUsed || composerVisible) && (
         <div hidden={!composerVisible}>{p.stackContent}</div>
       )}
-      {stage === "generate" || composerVisible ? null : (imported ||
-          stage === "stack") &&
+      {stage === "generate" || composerVisible ? null : showingSavedPlan &&
         savedPalletData ? (
         <>
           <div className="viewer-heading">
@@ -385,7 +389,8 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
                 ) ?? t("planningCase.yourPalletPlan")}
               </h1>
             </div>
-            <div className="flex flex-wrap items-start justify-end gap-2">
+            <div className="viewer-heading-actions">
+              {p.finalControls?.(!reviewing)}
               {p.finishedPlanAction}
               <button className="ui-btn-primary" onClick={p.onDownloadRob}>
                 {t("planningCase.downloadRob")}

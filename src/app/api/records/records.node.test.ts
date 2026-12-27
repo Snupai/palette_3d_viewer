@@ -21,6 +21,7 @@ import type { OpenDatabase } from "~/server/db/database";
 import { plannerRecords, sessions, users } from "~/server/db/schema";
 import { setServerDatabaseForTesting } from "~/server/db/serverDatabase";
 import { openMigratedTestDatabase } from "~/server/db/testing";
+import { listRecordRevisions } from "~/server/records/recordListEtag";
 import { MAX_RECORD_BYTES } from "~/server/records/recordRepository";
 
 import {
@@ -290,6 +291,158 @@ describe("public reads", () => {
     const response = await get("projects", "a\u0001b");
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "invalid_id" });
+  });
+});
+
+describe("conditional lists", () => {
+  function listIfNoneMatch(as: As, tag: string, store = "projects") {
+    const conditional = request("GET", `/api/records/${store}`, as);
+    conditional.headers.set("if-none-match", tag);
+    return list(conditional, params({ store }));
+  }
+
+  async function tagOf(as: As, store = "projects") {
+    const response = await listStore(store, as);
+    expect(response.status).toBe(200);
+    const tag = response.headers.get("etag")!;
+    expect(tag).toMatch(/^"[0-9a-f]{64}"$/);
+    return tag;
+  }
+
+  it("answers 304 without a body while nothing changed", async () => {
+    await create("projects", "p-1", "alice", { name: "A" });
+    const tag = await tagOf("alice");
+
+    const unchanged = await listIfNoneMatch("alice", tag);
+
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.headers.get("etag")).toBe(tag);
+    expect(unchanged.headers.get("cache-control")).toBe("no-store");
+    expect(await unchanged.text()).toBe("");
+  });
+
+  it("answers the full list with the new tag after update, create, delete and recreate", async () => {
+    await create("projects", "p-1", "alice", { n: 1 });
+    const seen = [await tagOf("alice")];
+    const changes: [() => Promise<Response>, unknown[]][] = [
+      [
+        () =>
+          put("projects", "p-1", "alice", {
+            record: { id: "p-1", n: 2 },
+            expectedVersion: 1,
+          }),
+        [{ record: { id: "p-1", n: 2 }, version: 2, createdBy: "alice" }],
+      ],
+      [
+        () =>
+          put("projects", "p-2", "alice", {
+            record: { id: "p-2" },
+            expectedVersion: null,
+          }),
+        [
+          { record: { id: "p-1", n: 2 }, version: 2, createdBy: "alice" },
+          { record: { id: "p-2" }, version: 1, createdBy: "alice" },
+        ],
+      ],
+      [
+        () => remove("projects", "p-1", "alice", 2),
+        [{ record: { id: "p-2" }, version: 1, createdBy: "alice" }],
+      ],
+      [
+        () =>
+          put("projects", "p-1", "alice", {
+            record: { id: "p-1", n: 2 },
+            expectedVersion: null,
+          }),
+        [
+          { record: { id: "p-1", n: 2 }, version: 3, createdBy: "alice" },
+          { record: { id: "p-2" }, version: 1, createdBy: "alice" },
+        ],
+      ],
+    ];
+    for (const [change, records] of changes) {
+      expect((await change()).ok).toBe(true);
+      const response = await listIfNoneMatch("alice", seen.at(-1)!);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ records });
+      const tag = response.headers.get("etag")!;
+      expect(tag).toBe(await tagOf("alice"));
+      seen.push(tag);
+    }
+    expect(new Set(seen).size).toBe(5);
+  });
+
+  it("notices a deleted creator only where the reader could see it", async () => {
+    await create("projects", "p-1", "alice");
+    const before = {
+      admin: await tagOf("admin"),
+      bob: await tagOf("bob"),
+      anonymous: await tagOf("anonymous"),
+    };
+
+    await database.db.delete(users).where(eq(users.id, "alice"));
+
+    const admin = await listIfNoneMatch("admin", before.admin);
+    expect(admin.status).toBe(200);
+    expect(await admin.json()).toEqual({
+      records: [{ record: { id: "p-1" }, version: 1, createdBy: null }],
+    });
+    expect((await listIfNoneMatch("bob", before.bob)).status).toBe(304);
+    expect((await listIfNoneMatch("anonymous", before.anonymous)).status).toBe(
+      304,
+    );
+  });
+
+  it("separates readers whose answers differ: omitted, null and visible creator", async () => {
+    await create("projects", "p-1", "alice");
+    const anonymous = await tagOf("anonymous");
+    const bob = await tagOf("bob");
+    const alice = await tagOf("alice");
+
+    expect(new Set([anonymous, bob, alice]).size).toBe(3);
+    // The admin sees the same creator id as alice, hence the same answer.
+    expect(await tagOf("admin")).toBe(alice);
+    expect((await listIfNoneMatch("alice", anonymous)).status).toBe(200);
+    expect((await listIfNoneMatch("anonymous", alice)).status).toBe(200);
+  });
+
+  it("separates stores, even empty ones", async () => {
+    const projects = await tagOf("anonymous");
+    expect(await tagOf("anonymous", "project-resources")).not.toBe(projects);
+    expect((await listIfNoneMatch("anonymous", projects)).status).toBe(304);
+  });
+
+  it("compares weakly, reads tag lists and matches *", async () => {
+    await create("projects", "p-1", "alice");
+    const tag = await tagOf("anonymous");
+    const status = async (value: string) =>
+      (await listIfNoneMatch("anonymous", value)).status;
+
+    expect(await status(`W/${tag}`)).toBe(304);
+    expect(await status(`"other", W/"x,y" , ${tag}`)).toBe(304);
+    expect(await status("*")).toBe(304);
+    expect(await status('"other"')).toBe(200);
+    expect(await status(tag.slice(1, -1))).toBe(200);
+    expect(await status("")).toBe(200);
+  });
+
+  it("reads revisions without payloads and without deleted records", async () => {
+    await create("projects", "p-2", "bob", { name: "B" });
+    await create("projects", "p-1", "alice", { name: "A" });
+    await create("projects", "p-gone", "alice");
+    await remove("projects", "p-gone", "alice", 1);
+
+    const revisions = await listRecordRevisions(database.db, "projects");
+
+    expect(
+      revisions.map(({ updatedAt, ...rest }) => [
+        rest,
+        updatedAt instanceof Date,
+      ]),
+    ).toEqual([
+      [{ id: "p-1", version: 1, createdBy: "alice" }, true],
+      [{ id: "p-2", version: 1, createdBy: "bob" }, true],
+    ]);
   });
 });
 

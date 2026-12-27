@@ -33,15 +33,29 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1797585963653,
-      "tag": "0004_sheet_drafts",
+      "when": 1798334655007,
+      "tag": "0004_plan_finals",
       "breakpoints": true
     },
     {
       "idx": 5,
       "version": "7",
-      "when": 1797604953786,
-      "tag": "0005_sent_plans",
+      "when": 1798334927375,
+      "tag": "0005_hmi_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798335023617,
+      "tag": "0006_hmi_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798335173640,
+      "tag": "0007_phone_inboxes",
       "breakpoints": true
     }
   ]

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { PalletSheet } from "~/domain/sheetExtraction";
+import {
+  rawPalletSheetSchema,
+  type PalletSheet,
+} from "~/domain/sheetExtraction";
 import {
   loadSheetDrafts,
   removeSheetDraft,
@@ -25,6 +28,8 @@ const SHEET: PalletSheet = {
   cartonWeightKg: null,
   handwrittenNotes: null,
 };
+
+const RAW = rawPalletSheetSchema.parse(SHEET);
 
 type Call = { url: string; method: string; body: unknown };
 
@@ -51,22 +56,22 @@ const failingFetch = (() =>
 describe("sheet drafts model", () => {
   it("sends only the sheet", async () => {
     const { fetchImpl, calls } = fakeFetch(201);
-    expect(await sendSheetDraft(fetchImpl, SHEET)).toEqual({ ok: true });
+    expect(await sendSheetDraft(fetchImpl, RAW)).toEqual({ ok: true });
     expect(calls).toEqual([
       { url: "/api/sheet-drafts", method: "POST", body: { sheet: SHEET } },
     ]);
   });
 
   it("reports a lost session and other failures separately", async () => {
-    expect(await sendSheetDraft(fakeFetch(401).fetchImpl, SHEET)).toEqual({
+    expect(await sendSheetDraft(fakeFetch(401).fetchImpl, RAW)).toEqual({
       ok: false,
       reason: "session-lost",
     });
-    expect(await sendSheetDraft(fakeFetch(500).fetchImpl, SHEET)).toEqual({
+    expect(await sendSheetDraft(fakeFetch(500).fetchImpl, RAW)).toEqual({
       ok: false,
       reason: "failed",
     });
-    expect(await sendSheetDraft(failingFetch, SHEET)).toEqual({
+    expect(await sendSheetDraft(failingFetch, RAW)).toEqual({
       ok: false,
       reason: "failed",
     });

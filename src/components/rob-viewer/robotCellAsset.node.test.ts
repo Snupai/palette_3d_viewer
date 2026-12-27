@@ -1,8 +1,11 @@
 // @vitest-environment node
 
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+
+import { BUNDLED_ROBOT_CELL } from "./bundledRobotCell";
 
 type GltfAccessor = {
   count: number;
@@ -31,7 +34,6 @@ type GltfDocument = {
 };
 
 const GLTF_JSON_CHUNK = 0x4e4f534a;
-const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 const assetPath = resolve(
   process.cwd(),
   "public",
@@ -80,7 +82,10 @@ describe("bundled robot-cell asset", () => {
   it("keeps the approved web asset within its decoder-free budget", async () => {
     const { bytes, document } = await readGlbDocument();
 
-    expect(bytes.length).toBeLessThanOrEqual(MAX_ASSET_BYTES);
+    expect(bytes.length).toBe(9_011_740);
+    expect(BUNDLED_ROBOT_CELL.revision).toBe(
+      `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+    );
     expect(document.extensionsUsed).toEqual(["KHR_mesh_quantization"]);
     expect(document.extensionsRequired).toEqual(["KHR_mesh_quantization"]);
     expect(document.cameras ?? []).toHaveLength(0);
@@ -102,8 +107,7 @@ describe("bundled robot-cell asset", () => {
       0,
     );
 
-    expect(triangleCount).toBeGreaterThan(900_000);
-    expect(triangleCount).toBeLessThanOrEqual(1_100_000);
+    expect(triangleCount).toBe(504_021);
   });
 
   it("exposes one fixed-cell root and one robot-only lift target", async () => {

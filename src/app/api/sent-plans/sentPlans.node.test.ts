@@ -2,6 +2,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { deleteRecord } from "~/server/records/recordRepository";
 import { createUser } from "~/server/auth/accounts";
 import type { OpenDatabase } from "~/server/db/database";
 import { plannerRecords, sentPlans, sessions } from "~/server/db/schema";
@@ -56,28 +57,36 @@ async function storePlan(
   });
 }
 
+type Login = { cookie: string; userId: string };
+
 function request(
   path: string,
   method: string,
-  cookie: string | null,
+  cookie: Login | null,
   body?: unknown,
 ): Request {
   return new Request(`${ORIGIN}${path}`, {
     method,
     headers: {
-      ...(cookie ? { cookie } : {}),
+      ...(cookie
+        ? { cookie: cookie.cookie, "x-planner-user-id": cookie.userId }
+        : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 
-async function signIn(username: string): Promise<string> {
+async function signIn(username: string): Promise<Login> {
   const response = await login(
     request("/api/auth/login", "POST", null, { username, password: PASSWORD }),
   );
   expect(response.status).toBe(200);
-  return (response.headers.get("set-cookie") ?? "").split(";")[0]!;
+  const { user } = (await response.json()) as { user: { id: string } };
+  return {
+    cookie: (response.headers.get("set-cookie") ?? "").split(";")[0]!,
+    userId: user.id,
+  };
 }
 
 type ApiSentPlan = {
@@ -87,17 +96,34 @@ type ApiSentPlan = {
   createdAt: string;
 };
 
-async function send(cookie: string, projectId: string): Promise<Response> {
+async function send(cookie: Login, projectId: string): Promise<Response> {
   return sendPlan(request("/api/sent-plans", "POST", cookie, { projectId }));
 }
 
-async function list(cookie: string): Promise<ApiSentPlan[]> {
+async function list(cookie: Login): Promise<ApiSentPlan[]> {
   const response = await listSent(request("/api/sent-plans", "GET", cookie));
   expect(response.status).toBe(200);
   return ((await response.json()) as { plans: ApiSentPlan[] }).plans;
 }
 
 describe("/api/sent-plans", () => {
+  it("rejects a stale tab after the session cookie switches accounts", async () => {
+    const original = await signIn("planer");
+    const other = await signIn("lager");
+    const stale = { ...original, cookie: other.cookie };
+    expect(
+      (
+        await sendPlan(
+          request("/api/sent-plans", "POST", stale, { projectId: "p1" }),
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (await listSent(request("/api/sent-plans", "GET", stale))).status,
+    ).toBe(401);
+    expect(await list(other)).toEqual([]);
+  });
+
   it("needs a session and server mode", async () => {
     expect(
       (await listSent(request("/api/sent-plans", "GET", null))).status,
@@ -151,6 +177,26 @@ describe("/api/sent-plans", () => {
     expect(await list(phone)).toEqual([]);
   });
 
+  it("keeps a single pointer across simultaneous sends and drops it before id reuse", async () => {
+    await storePlan("shared");
+    const phone = await signIn("planer");
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => send(phone, "shared")),
+    );
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201, 201]);
+    expect((await list(phone)).map((row) => row.projectId)).toEqual(["shared"]);
+    await deleteRecord(database.db, {
+      store: "projects",
+      id: "shared",
+      expectedVersion: 1,
+    });
+    await database.db
+      .update(plannerRecords)
+      .set({ deleted: false, version: 2, json: { id: "shared" } })
+      .where(eq(plannerRecords.id, "shared"));
+    expect(await list(phone)).toEqual([]);
+  });
+
   it("lists a plan sent twice once, and drops it once the plan is deleted", async () => {
     await storePlan("p1", { productNumber: "1292-00051" });
     const phone = await signIn("planer");
@@ -172,7 +218,7 @@ describe("/api/sent-plans", () => {
     await send(phone, "p1");
     const [entry] = await list(phone);
     const other = await signIn("lager");
-    const remove = (cookie: string) =>
+    const remove = (cookie: Login) =>
       deleteSent(request(`/api/sent-plans/${entry!.id}`, "DELETE", cookie), {
         params: Promise.resolve({ id: entry!.id }),
       });
@@ -189,9 +235,8 @@ describe("/api/sent-plans", () => {
     );
     for (const id of ids) await storePlan(id);
     const phone = await signIn("planer");
-    for (const id of ids) {
-      expect((await send(phone, id)).status).toBe(201);
-    }
+    const sent = await Promise.all(ids.map((id) => send(phone, id)));
+    expect(sent.map((r) => r.status)).toEqual(ids.map(() => 201));
     expect(await list(phone)).toHaveLength(MAX_SENT_PLANS_PER_USER);
 
     await database.db

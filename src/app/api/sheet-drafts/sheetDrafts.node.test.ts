@@ -55,28 +55,36 @@ const SHEET = {
   cartonsPerPallet: 40,
 };
 
+type Login = { cookie: string; userId: string };
+
 function request(
   path: string,
   method: string,
-  cookie: string | null,
+  cookie: Login | null,
   body?: unknown,
 ): Request {
   return new Request(`${ORIGIN}${path}`, {
     method,
     headers: {
-      ...(cookie ? { cookie } : {}),
+      ...(cookie
+        ? { cookie: cookie.cookie, "x-planner-user-id": cookie.userId }
+        : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 
-async function signIn(username: string): Promise<string> {
+async function signIn(username: string): Promise<Login> {
   const response = await login(
     request("/api/auth/login", "POST", null, { username, password: PASSWORD }),
   );
   expect(response.status).toBe(200);
-  return (response.headers.get("set-cookie") ?? "").split(";")[0]!;
+  const { user } = (await response.json()) as { user: { id: string } };
+  return {
+    cookie: (response.headers.get("set-cookie") ?? "").split(";")[0]!,
+    userId: user.id,
+  };
 }
 
 type ApiDraft = {
@@ -86,7 +94,7 @@ type ApiDraft = {
   createdAt: string;
 };
 
-async function list(cookie: string): Promise<ApiDraft[]> {
+async function list(cookie: Login): Promise<ApiDraft[]> {
   const response = await listDrafts(
     request("/api/sheet-drafts", "GET", cookie),
   );
@@ -100,6 +108,23 @@ async function userId(username: string): Promise<string> {
 }
 
 describe("/api/sheet-drafts", () => {
+  it("rejects a stale tab after the session cookie switches accounts", async () => {
+    const original = await signIn("planer");
+    const other = await signIn("lager");
+    const stale = { ...original, cookie: other.cookie };
+    expect(
+      (
+        await sendDraft(
+          request("/api/sheet-drafts", "POST", stale, { sheet: SHEET }),
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (await listDrafts(request("/api/sheet-drafts", "GET", stale))).status,
+    ).toBe(401);
+    expect(await list(other)).toEqual([]);
+  });
+
   it("needs a session and server mode", async () => {
     expect(
       (await listDrafts(request("/api/sheet-drafts", "GET", null))).status,
@@ -138,6 +163,26 @@ describe("/api/sheet-drafts", () => {
     expect(drafts[0]!.issues).toEqual([]);
 
     expect(await list(await signIn("lager"))).toEqual([]);
+  });
+
+  it("preserves validation warnings when the computer reads a corrected sheet", async () => {
+    const phone = await signIn("planer");
+    const sheet = {
+      ...SHEET,
+      productNumber: "incomplete",
+      palletMm: { length: 100000, width: 800 },
+    };
+    const sent = await sendDraft(
+      request("/api/sheet-drafts", "POST", phone, { sheet }),
+    );
+    const { draft } = (await sent.json()) as { draft: ApiDraft };
+    const [read] = await list(phone);
+    expect(read!.issues).toEqual(draft.issues);
+    expect(read!.issues).toMatchObject([
+      { field: "palletMm" },
+      { field: "productNumber" },
+    ]);
+    expect(read!.sheet.productNumber).toBeNull();
   });
 
   it("rejects bodies without a sheet object", async () => {
@@ -179,14 +224,11 @@ describe("sheet draft retention", () => {
   it("keeps the newest 20 per user", async () => {
     const id = await userId("planer");
     const start = Date.parse("2026-03-01T08:00:00Z");
-    for (let index = 0; index < 21; index += 1) {
-      await addSheetDraft(
-        database.db,
-        id,
-        input,
-        new Date(start + index * 1000),
-      );
-    }
+    await Promise.all(
+      Array.from({ length: 21 }, (_, index) =>
+        addSheetDraft(database.db, id, input, new Date(start + index * 1000)),
+      ),
+    );
     const drafts = await listSheetDrafts(
       database.db,
       id,

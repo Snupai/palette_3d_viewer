@@ -59,7 +59,7 @@ export type ProjectDialogProps = {
    */
   onDirtyChange?: (dirty: boolean) => void;
   /** Inline form only: "Vom Handy" sheets for the signed-in user (ADR 0014). */
-  phoneSheets?: boolean;
+  phoneFetch?: typeof fetch;
 };
 
 type FieldProps = {
@@ -92,7 +92,7 @@ export function ProjectDialog({
   initialSection,
   onDirtyChange,
   saveButton,
-  phoneSheets,
+  phoneFetch,
   ...props
 }: ProjectDialogProps) {
   if (!props.open) return null;
@@ -105,7 +105,7 @@ export function ProjectDialog({
         onSave={props.onSave}
         onDirtyChange={onDirtyChange}
         saveButton={saveButton}
-        phoneSheets={phoneSheets}
+        phoneFetch={phoneFetch}
       />
     );
   }

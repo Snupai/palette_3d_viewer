@@ -7,6 +7,7 @@ import {
 } from "~/domain/geometry";
 import type { RectangleBoundsMm } from "~/domain/geometry";
 import type { LayerSymmetry } from "~/domain/geometry/transforms";
+import { fnv1a64 } from "~/domain/solver/fnv1a64";
 import {
   normalizeGeneratedCoordinateMm,
   SOLVER_GEOMETRY_EPSILON_MM,
@@ -673,31 +674,91 @@ function canonicalEmbedding(
   });
 }
 
-function fingerprintValue(graph: StructuralRegionGraph): unknown {
-  return {
-    targetCount: graph.targetCount,
-    nodes: graph.nodes,
-    relations: graph.relations,
-    embedding: graph.embedding,
-    witness: graph.witness,
-  };
-}
+type CanonicalTemplateStructure = Readonly<{
+  slotIds: readonly string[];
+  relations: readonly RegionRelation[];
+  embedding: OrthogonalEmbedding;
+  witness: RegionFamilyWitness;
+  /** Canonical JSON of the parts above, spliced into every fingerprint. */
+  relationsJson: string;
+  embeddingJson: string;
+  witnessJson: string;
+}>;
 
-function topologyFingerprint(
-  graph: StructuralRegionGraph,
-): TopologyFingerprint {
-  return `topology-v1:${stableRegionTopologyValue(fingerprintValue(graph))}`;
-}
+/**
+ * Canonical structures by template object and symmetry. Scope one cache to a
+ * single search: templates must not change while it is in use. Templates are
+ * plain JSON data (no `toJSON`, BigInt or cycles), so their parts can be
+ * serialized separately.
+ */
+export type CanonicalStructureCache = Map<
+  RegionGraphTemplate,
+  Map<LayerSymmetry, CanonicalTemplateStructure>
+>;
 
-function fnv1a64(value: string): string {
-  let hash = 0xcbf29ce484222325n;
-  const prime = 0x100000001b3n;
-  const mask = 0xffffffffffffffffn;
-  for (const byte of new TextEncoder().encode(value)) {
-    hash ^= BigInt(byte);
-    hash = (hash * prime) & mask;
+/**
+ * Relations, embedding and witness depend only on the template and the
+ * symmetry, never on the assigned shapes, so a search derives them once
+ * instead of once per candidate.
+ */
+function canonicalTemplateStructure(
+  template: RegionGraphTemplate,
+  symmetry: LayerSymmetry,
+  cache: CanonicalStructureCache,
+): CanonicalTemplateStructure {
+  let bySymmetry = cache.get(template);
+  if (!bySymmetry) {
+    bySymmetry = new Map();
+    cache.set(template, bySymmetry);
   }
-  return hash.toString(16).padStart(16, "0");
+  const cached = bySymmetry.get(symmetry);
+  if (cached) return cached;
+
+  const transformed = transformedWitness(template.witness, symmetry);
+  const slotIds = witnessSlotIds(transformed, template.embedding);
+  if (!slotIds) {
+    throw new Error("Unsupported region topology witness.");
+  }
+  const canonicalSlotIdByOriginal = new Map<string, string>();
+  slotIds.forEach((slotId, index) => {
+    canonicalSlotIdByOriginal.set(slotId, `region-${index}`);
+  });
+  const { relations, canonicalRelationIdByOriginal } = canonicalRelations(
+    template.relations,
+    symmetry,
+    canonicalSlotIdByOriginal,
+  );
+  const embedding = canonicalEmbedding(
+    template.embedding,
+    symmetry,
+    canonicalSlotIdByOriginal,
+    canonicalRelationIdByOriginal,
+  );
+  const witness = remapWitness(
+    transformed,
+    canonicalSlotIdByOriginal,
+    canonicalRelationIdByOriginal,
+  );
+  const structure = Object.freeze({
+    slotIds,
+    relations,
+    embedding,
+    witness,
+    relationsJson: stableRegionTopologyValue(relations),
+    embeddingJson: stableRegionTopologyValue(embedding),
+    witnessJson: stableRegionTopologyValue(witness),
+  });
+  bySymmetry.set(symmetry, structure);
+  return structure;
+}
+
+/** Canonical JSON of the graph; keys stay in sorted order. */
+function topologyFingerprint(
+  targetCount: number,
+  nodes: readonly StructuralRegionNode[],
+  structure: CanonicalTemplateStructure,
+): TopologyFingerprint {
+  return `topology-v1:{"embedding":${structure.embeddingJson},"nodes":${stableRegionTopologyValue(nodes)},"relations":${structure.relationsJson},"targetCount":${targetCount},"witness":${structure.witnessJson}}`;
 }
 
 export function createRegionTopologyId(
@@ -831,23 +892,20 @@ function createCanonicalCandidate(
   shapeBySlot: ReadonlyMap<string, RegionShape>,
   automorphism: RegionTemplateAutomorphism,
   symmetry: LayerSymmetry,
+  structureCache: CanonicalStructureCache,
 ): CanonicalCandidate {
-  const witness = transformedWitness(template.witness, symmetry);
-  const slotIds = witnessSlotIds(witness, template.embedding);
-  if (!slotIds) {
-    throw new Error("Unsupported region topology witness.");
-  }
-  const canonicalSlotIdByOriginal = new Map<string, string>();
-  slotIds.forEach((slotId, index) => {
-    canonicalSlotIdByOriginal.set(slotId, `region-${index}`);
-  });
+  const structure = canonicalTemplateStructure(
+    template,
+    symmetry,
+    structureCache,
+  );
 
   const transformedShapeBySlot = assignedShapesAfterAutomorphism(
     shapeBySlot,
     automorphism,
   );
   const nodes = Object.freeze(
-    slotIds.map((slotId, canonicalIndex) =>
+    structure.slotIds.map((slotId, canonicalIndex) =>
       transformedNode(
         transformedShapeBySlot.get(slotId)!,
         canonicalIndex,
@@ -855,34 +913,23 @@ function createCanonicalCandidate(
       ),
     ),
   );
-  const canonicalRelationSet = canonicalRelations(
-    template.relations,
-    symmetry,
-    canonicalSlotIdByOriginal,
-  );
-  const embedding = canonicalEmbedding(
-    template.embedding,
-    symmetry,
-    canonicalSlotIdByOriginal,
-    canonicalRelationSet.canonicalRelationIdByOriginal,
-  );
   const graph: StructuralRegionGraph = Object.freeze({
     targetCount,
     nodes,
-    relations: canonicalRelationSet.relations,
-    embedding,
-    witness: remapWitness(
-      witness,
-      canonicalSlotIdByOriginal,
-      canonicalRelationSet.canonicalRelationIdByOriginal,
-    ),
+    relations: structure.relations,
+    embedding: structure.embedding,
+    witness: structure.witness,
   });
-  return Object.freeze({ fingerprint: topologyFingerprint(graph), graph });
+  return Object.freeze({
+    fingerprint: topologyFingerprint(targetCount, nodes, structure),
+    graph,
+  });
 }
 
 export function createRegionTopologyIdentity(
   request: RegionTopologyIdentityRequest,
   ledger: RegionWorkLedger,
+  structureCache: CanonicalStructureCache = new Map(),
 ): RegionTopologyIdentityResult {
   if (typeof request !== "object" || request === null) {
     return invalid("Region topology identity request must be an object.");
@@ -1001,6 +1048,7 @@ export function createRegionTopologyIdentity(
         shapeBySlot,
         automorphism,
         symmetry,
+        structureCache,
       );
       if (
         canonical === null ||

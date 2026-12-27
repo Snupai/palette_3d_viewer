@@ -14,7 +14,7 @@ export type SheetPhotoImportProps = {
   onBusyChange?: (busy: boolean) => void;
   onExtracted: (result: SheetExtractionResult) => void;
   /** Signed in on the server: offer "An meinen Computer senden" (ADR 0014). */
-  canSendToComputer?: boolean;
+  phoneFetch?: typeof fetch;
 };
 
 type SendState = "idle" | "sending" | "sent" | "failed" | "session-lost";
@@ -48,7 +48,7 @@ export function SheetPhotoImport({
   disabled = false,
   onBusyChange,
   onExtracted,
-  canSendToComputer = false,
+  phoneFetch,
 }: SheetPhotoImportProps) {
   const t = useT();
   // Two inputs: `capture` forces the phone camera and skips the gallery,
@@ -110,9 +110,11 @@ export function SheetPhotoImport({
   const sheet = result?.sheet;
 
   const send = async () => {
-    if (!sheet) return;
+    if (!result || !phoneFetch) return;
+    const source = abortRef.current;
     setSendState("sending");
-    const sent = await sendSheetDraft(fetch, sheet);
+    const sent = await sendSheetDraft(phoneFetch, result.rawSheet);
+    if (source !== abortRef.current || source?.signal.aborted) return;
     setSendState(sent.ok ? "sent" : sent.reason);
   };
 
@@ -258,8 +260,8 @@ export function SheetPhotoImport({
                     ? ` · ${t("projectForm.sheetAttempts", { count: result.attempts })}`
                     : ""}
                 </div>
-                {canSendToComputer ? (
-                  <div className="grid gap-1">
+                {phoneFetch ? (
+                  <div className="grid gap-1 md:hidden">
                     <button
                       type="button"
                       disabled={sendState === "sending" || sendState === "sent"}

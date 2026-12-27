@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { usePhoneInbox } from "./usePhoneInbox";
 
 import { useLocale } from "~/i18n";
 import {
@@ -9,56 +10,32 @@ import {
   type SentPlan,
 } from "~/features/project/sentPlansModel";
 
-/** Plans sent from the phone show up within this time. */
-const POLL_MS = 15_000;
+async function load(fetchImpl: typeof fetch): Promise<SentPlan[] | null> {
+  const result = await loadSentPlans(fetchImpl);
+  return result.ok ? result.plans : null;
+}
 
-/**
- * "Vom Handy" on the start screen, in "Neuer Plan" and in the plan library
- * (ADR 0014): finished plans the signed-in
- * user sent from the phone. "Download .rob" and "Open" use the library's own
- * actions through `keyFor`, which returns `null` while the plan is not (yet)
- * in the loaded library. Renders nothing while the list is empty, and is
- * hidden on phone widths (below `md`), where plans are sent, not received.
- */
 export function SentPlansInbox({
-  keyFor,
+  fetchImpl,
   onDownloadRob,
   onOpen,
   framed = false,
 }: {
-  keyFor: (projectId: string) => string | null;
-  onDownloadRob: (key: string) => void;
-  onOpen: (key: string) => void;
+  fetchImpl: typeof fetch;
+  onDownloadRob: (projectId: string) => Promise<string | null>;
+  onOpen: (projectId: string) => void;
   /** Wraps the box in the page frame (screens without their own padding). */
   framed?: boolean;
 }) {
   const { t, tag } = useLocale();
-  const [plans, setPlans] = useState<SentPlan[]>([]);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const {
+    items: plans,
+    remove,
+    removeFailed,
+  } = usePhoneInbox(fetchImpl, load, removeSentPlan);
 
-  const refresh = useCallback(async () => {
-    const result = await loadSentPlans(fetch);
-    if (result.ok) setPlans(result.plans);
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), POLL_MS);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [refresh]);
-
-  const remove = (id: string) => {
-    setPlans((current) => current.filter((plan) => plan.id !== id));
-    void removeSentPlan(fetch, id);
-  };
-
-  if (plans.length === 0) return null;
+  if (plans.length === 0 && !downloadError) return null;
 
   const box = (
     <section
@@ -68,9 +45,25 @@ export function SentPlansInbox({
       <h2 className="text-ink text-sm font-semibold">
         {t("planningCase.sentPlansTitle")} ({plans.length})
       </h2>
+      {downloadError && (
+        <p role="alert" className="text-danger text-sm">
+          {downloadError}{" "}
+          <button
+            type="button"
+            className="cursor-pointer underline"
+            onClick={() => setDownloadError(null)}
+          >
+            {t("project.action.close")}
+          </button>
+        </p>
+      )}
+      {removeFailed && (
+        <p role="alert" className="text-danger text-sm">
+          {t("planningCase.inboxRemoveFailed")}
+        </p>
+      )}
       <ul className="grid gap-2">
         {plans.map((plan) => {
-          const key = keyFor(plan.projectId);
           return (
             <li
               key={plan.id}
@@ -88,24 +81,24 @@ export function SentPlansInbox({
               <span className="ml-auto flex gap-2">
                 <button
                   type="button"
-                  disabled={!key}
-                  className="ui-btn-primary cursor-pointer px-3 py-1 text-sm disabled:cursor-wait disabled:opacity-50"
-                  onClick={() => key && onDownloadRob(key)}
+                  className="ui-btn-primary cursor-pointer px-3 py-1 text-sm"
+                  onClick={() =>
+                    void onDownloadRob(plan.projectId).then(setDownloadError)
+                  }
                 >
                   {t("planningCase.downloadRob")}
                 </button>
                 <button
                   type="button"
-                  disabled={!key}
-                  className="ui-btn cursor-pointer px-3 py-1 text-sm disabled:cursor-wait disabled:opacity-50"
-                  onClick={() => key && onOpen(key)}
+                  className="ui-btn cursor-pointer px-3 py-1 text-sm"
+                  onClick={() => onOpen(plan.projectId)}
                 >
                   {t("planningCase.sentPlansOpen")}
                 </button>
                 <button
                   type="button"
                   className="ui-btn cursor-pointer px-3 py-1 text-sm"
-                  onClick={() => remove(plan.id)}
+                  onClick={() => void remove(plan.id)}
                 >
                   {t("planningCase.sentPlansRemove")}
                 </button>

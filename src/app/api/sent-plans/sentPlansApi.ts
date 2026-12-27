@@ -18,7 +18,7 @@ export async function requireSentPlanUser(
   const db = getServerDatabase();
   if (!db) return { response: serverStorageDisabled() };
   const user = await getSessionUser(request, db);
-  if (!user) {
+  if (!user || request.headers.get("x-planner-user-id") !== user.id) {
     return { response: jsonNoStore({ error: "unauthenticated" }, 401) };
   }
   return { db, user };

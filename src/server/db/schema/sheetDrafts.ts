@@ -15,7 +15,7 @@ export const sheetDrafts = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    /** A `PalletSheet` as `validatePalletSheet` returned it on the server. */
+    /** Parsed sheet fields before validation, so corrections retain their warnings. */
     sheet: jsonb("sheet").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()

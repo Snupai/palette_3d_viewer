@@ -6,6 +6,7 @@ import {
   type SheetPromptStep,
   type SheetPromptStyle,
   validatePalletSheet,
+  type RawPalletSheet,
   type ValidatedSheet,
 } from "~/domain/sheetExtraction";
 import {
@@ -43,7 +44,12 @@ export type OllamaSheetExtractorOptions = {
   fetchImpl?: typeof fetch;
 };
 
-export type SheetExtractionResult = ValidatedSheet & {
+type SheetRead = ValidatedSheet & {
+  /** Parsed fields before normalization, for revalidation on another device. */
+  rawSheet: RawPalletSheet;
+};
+
+export type SheetExtractionResult = SheetRead & {
   /** Configured model, else the one the server reported, else `"unknown"`. */
   model: string;
   attempts: number;
@@ -176,7 +182,7 @@ export async function extractPalletSheet(
   }
   messages.push(userMessage(plan.extract));
 
-  let best: ValidatedSheet | null = null;
+  let best: SheetRead | null = null;
   let attempts = 0;
   const retries = plan.allowRetry ? maxRetries : 0;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -189,12 +195,13 @@ export async function extractPalletSheet(
       jsonSchema: plan.jsonSchema,
     });
     reportedModel ??= answeredBy;
-    const validated = validatePalletSheet(parseAnswer(answer, plan.toRawSheet));
+    const rawSheet = parseAnswer(answer, plan.toRawSheet);
+    const validated = validatePalletSheet(rawSheet);
     if (
       best === null ||
       countSheetErrors(validated.issues) < countSheetErrors(best.issues)
     ) {
-      best = validated;
+      best = { ...validated, rawSheet };
     }
     if (countSheetErrors(best.issues) === 0) break;
     messages.push(

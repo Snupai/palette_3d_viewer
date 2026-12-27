@@ -1,8 +1,8 @@
 /**
  * Downloads of the DocAligner model and the onnxruntime-web WebAssembly
- * binary. Both are kept in the Cache API, so a prefetch after app load and
- * every later camera open share one download; within a page, a prefetch and
- * the camera share the same in-flight request. Runs in the worker; the
+ * binary. Both are kept in the Cache API, so a prefetch on the planner page
+ * and every later camera open share one download; within a page, a prefetch
+ * and the camera share the same in-flight request. Runs in the worker; the
  * browser APIs are passed in, so it is tested without a browser.
  */
 

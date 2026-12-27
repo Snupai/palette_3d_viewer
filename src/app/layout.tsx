@@ -2,7 +2,6 @@ import "~/styles/globals.css";
 
 import { type Metadata, type Viewport } from "next";
 import localFont from "next/font/local";
-import { DocAlignerPrefetch } from "~/features/project/DocAlignerPrefetch";
 import { LocaleProvider } from "~/i18n";
 
 export const metadata: Metadata = {
@@ -50,19 +49,19 @@ export const viewport: Viewport = {
 
 const barlow = localFont({
   src: [
-    { path: "../../public/fonts/barlow-400.ttf", weight: "400" },
-    { path: "../../public/fonts/barlow-500.ttf", weight: "500" },
-    { path: "../../public/fonts/barlow-600.ttf", weight: "600" },
-    { path: "../../public/fonts/barlow-700.ttf", weight: "700" },
+    { path: "../../public/fonts/barlow-400.woff2", weight: "400" },
+    { path: "../../public/fonts/barlow-500.woff2", weight: "500" },
+    { path: "../../public/fonts/barlow-600.woff2", weight: "600" },
+    { path: "../../public/fonts/barlow-700.woff2", weight: "700" },
   ],
   variable: "--font-barlow",
   display: "swap",
 });
 const condensed = localFont({
   src: [
-    { path: "../../public/fonts/barlow-condensed-500.ttf", weight: "500" },
-    { path: "../../public/fonts/barlow-condensed-600.ttf", weight: "600" },
-    { path: "../../public/fonts/barlow-condensed-700.ttf", weight: "700" },
+    { path: "../../public/fonts/barlow-condensed-500.woff2", weight: "500" },
+    { path: "../../public/fonts/barlow-condensed-600.woff2", weight: "600" },
+    { path: "../../public/fonts/barlow-condensed-700.woff2", weight: "700" },
   ],
   variable: "--font-barlow-condensed",
   display: "swap",
@@ -79,7 +78,6 @@ export default function RootLayout({
     >
       <body className="bg-canvas text-ink">
         <LocaleProvider>{children}</LocaleProvider>
-        <DocAlignerPrefetch />
       </body>
     </html>
   );

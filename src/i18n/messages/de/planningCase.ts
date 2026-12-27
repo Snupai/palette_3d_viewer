@@ -39,6 +39,8 @@ export const planningCaseDe = {
     "Dieser Plan ist nicht auf dem Server gespeichert. Bitte zuerst speichern.",
   "planningCase.sendFailed": "Senden fehlgeschlagen. Bitte erneut versuchen.",
   "planningCase.sendSignIn": "Bitte zuerst anmelden, dann erneut senden.",
+  "planningCase.inboxRemoveFailed":
+    "Eintrag konnte nicht entfernt werden. Bitte erneut versuchen.",
   "planningCase.sentPlansTitle": "Vom Handy",
   "planningCase.sentPlansUntitled": "Ohne Produktnummer",
   "planningCase.sentPlansOpen": "Öffnen",

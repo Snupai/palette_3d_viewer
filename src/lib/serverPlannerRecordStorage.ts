@@ -97,7 +97,13 @@ type Request = {
   method: "GET" | "PUT" | "DELETE";
   path: string;
   body?: unknown;
+  ifNoneMatch?: string;
 };
+
+type ApiRecordEntry = z.infer<typeof apiRecordSchema>;
+
+/** A list answer with the `ETag` that revalidates exactly these entries. */
+type CachedList = { etag: string; entries: readonly ApiRecordEntry[] };
 
 /**
  * `PlannerRecordStorage` backed by the LAN server's records API (ADR 0002,
@@ -118,27 +124,48 @@ export class ServerPlannerRecordStorage implements PlannerRecordStorage {
   private readonly fetchImpl: typeof fetch | undefined;
   /** Last creator seen per store and record id (`null`: none recorded). */
   private readonly creators = new Map<string, string | null>();
+  /** Last list per store; used only when the server answers 304 to its tag. */
+  private readonly lists = new Map<PlannerStoreName, CachedList>();
 
   constructor(options: ServerPlannerRecordStorageOptions = {}) {
     this.baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
     this.fetchImpl = options.fetch;
   }
 
+  /**
+   * Revalidates the previous list with `If-None-Match`, so an unchanged store
+   * costs no payload. The cache never replaces an answer (ADR 0002): every
+   * status but 200 and 304 and every network error still rejects.
+   *
+   * Records are shared between calls while the list is unchanged; callers
+   * must not mutate them. `ProjectRepository` parses them into new objects.
+   */
   async list(storeName: PlannerStoreName): Promise<unknown[]> {
     if (!isServerStore(storeName)) return [];
+    // Held for this request: a parallel list may replace the cache meanwhile.
+    const cached = this.lists.get(storeName);
     const response = await this.send({
       operation: "list",
       storeName,
       method: "GET",
       path: storePath(storeName),
+      ifNoneMatch: cached?.etag,
     });
-    if (response.status !== 200) {
+    let entries: readonly ApiRecordEntry[];
+    if (response.status === 304 && cached) {
+      entries = cached.entries;
+    } else if (response.status === 200) {
+      entries = (await parseBody(response, listSchema, "list", storeName))
+        .records;
+      const etag = response.headers.get("etag");
+      if (etag) this.lists.set(storeName, { etag, entries });
+      else this.lists.delete(storeName);
+    } else {
       throw await failure(response, "list", storeName);
     }
-    const body = await parseBody(response, listSchema, "list", storeName);
     this.forgetCreators(storeName);
-    for (const entry of body.records) this.rememberCreator(storeName, entry);
-    return body.records.map(({ record }) => record);
+    for (const entry of entries) this.rememberCreator(storeName, entry);
+    return entries.map(({ record }) => record);
   }
 
   /**
@@ -292,7 +319,7 @@ export class ServerPlannerRecordStorage implements PlannerRecordStorage {
 
   private rememberCreator(
     storeName: PlannerStoreName,
-    entry: z.infer<typeof apiRecordSchema>,
+    entry: ApiRecordEntry,
   ): void {
     const id = recordId(entry.record);
     if (!id || entry.createdBy === undefined) return;
@@ -311,6 +338,10 @@ export class ServerPlannerRecordStorage implements PlannerRecordStorage {
     const headers: Record<string, string> = { accept: "application/json" };
     if (request.body !== undefined) {
       headers["content-type"] = "application/json";
+    }
+    if (request.ifNoneMatch !== undefined) {
+      // With a caller-set validator, `fetch` hands the 304 to this code.
+      headers["if-none-match"] = request.ifNoneMatch;
     }
     try {
       return await fetchImpl(`${this.baseUrl}${request.path}`, {

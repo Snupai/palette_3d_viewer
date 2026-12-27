@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useT } from "~/i18n";
 import {
@@ -21,15 +21,21 @@ const FAILURE_TEXT = {
  * (ADR 0014). Shown on phone widths only (below `md`); the computer
  * downloads the `.rob` from "Pläne → Vom Handy".
  */
-export function SendPlanToComputer({ projectId }: { projectId: string }) {
+export function SendPlanToComputer({
+  projectId,
+  fetchImpl,
+  disabled,
+}: {
+  projectId: string;
+  fetchImpl: typeof fetch;
+  disabled: boolean;
+}) {
   const t = useT();
   const [state, setState] = useState<SendState>("idle");
 
-  useEffect(() => setState("idle"), [projectId]);
-
   const send = async () => {
     setState("sending");
-    const result = await sendPlanToComputer(fetch, projectId);
+    const result = await sendPlanToComputer(fetchImpl, projectId);
     setState(result.ok ? "sent" : result.reason);
   };
 
@@ -38,7 +44,8 @@ export function SendPlanToComputer({ projectId }: { projectId: string }) {
       <button
         type="button"
         className="ui-btn cursor-pointer disabled:cursor-default disabled:opacity-50"
-        disabled={state === "sending" || state === "sent"}
+        title={disabled ? t("project.final.saveFirst") : undefined}
+        disabled={disabled || state === "sending"}
         onClick={() => void send()}
       >
         {state === "sending"

@@ -1,4 +1,10 @@
-import { index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  uniqueIndex,
+  index,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 
 import { users } from "./users";
 
@@ -22,6 +28,10 @@ export const sentPlans = pgTable(
       .defaultNow(),
   },
   (table) => [
+    uniqueIndex("sent_plans_user_project_idx").on(
+      table.userId,
+      table.projectId,
+    ),
     index("sent_plans_user_created_idx").on(table.userId, table.createdAt),
   ],
 );

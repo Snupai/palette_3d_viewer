@@ -9,7 +9,7 @@ import {
   type SheetIssue,
 } from "~/domain/sheetExtraction";
 import type { PlannerDatabase } from "~/server/db/database";
-import { sheetDrafts } from "~/server/db/schema";
+import { sheetDrafts, users } from "~/server/db/schema";
 
 /** A draft nobody picked up is dropped after this long (ADR 0014). */
 export const SHEET_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -40,9 +40,9 @@ function expiredBefore(now: Date): Date {
 
 function toDraft(row: { id: string; sheet: unknown; createdAt: Date }) {
   // Re-validated on read, so newer validation rules also apply to old drafts.
-  const { sheet, issues } = validatePalletSheet(
-    rawPalletSheetSchema.parse(row.sheet),
-  );
+  const parsed = rawPalletSheetSchema.safeParse(row.sheet);
+  if (!parsed.success) return null;
+  const { sheet, issues } = validatePalletSheet(parsed.data);
   return { id: row.id, sheet, issues, createdAt: row.createdAt };
 }
 
@@ -53,8 +53,14 @@ export async function addSheetDraft(
   now: Date,
 ): Promise<SheetDraft> {
   const id = randomUUID();
-  const { sheet } = validatePalletSheet(input.sheet);
+  const { sheet, issues } = validatePalletSheet(input.sheet);
   await db.transaction(async (tx) => {
+    // Two sends at the limit must see each other's inserted draft.
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
     await tx
       .delete(sheetDrafts)
       .where(
@@ -63,7 +69,9 @@ export async function addSheetDraft(
           lt(sheetDrafts.createdAt, expiredBefore(now)),
         ),
       );
-    await tx.insert(sheetDrafts).values({ id, userId, sheet, createdAt: now });
+    await tx
+      .insert(sheetDrafts)
+      .values({ id, userId, sheet: input.sheet, createdAt: now });
     const overflow = await tx
       .select({ id: sheetDrafts.id })
       .from(sheetDrafts)
@@ -74,7 +82,7 @@ export async function addSheetDraft(
       await tx.delete(sheetDrafts).where(eq(sheetDrafts.id, row.id));
     }
   });
-  return toDraft({ id, sheet, createdAt: now });
+  return { id, sheet, issues, createdAt: now };
 }
 
 /** The user's unexpired drafts, newest first. Drops their expired ones. */
@@ -100,7 +108,7 @@ export async function listSheetDrafts(
     .from(sheetDrafts)
     .where(eq(sheetDrafts.userId, userId))
     .orderBy(desc(sheetDrafts.createdAt), desc(sheetDrafts.id));
-  return rows.map(toDraft);
+  return rows.map(toDraft).filter((draft) => draft !== null);
 }
 
 /** Only the owner's draft; returns whether one was deleted. */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createProject,
   createProjectV2,
@@ -115,6 +115,58 @@ describe("portable project packages", () => {
         "unsupported-resource-version",
       ]),
     );
+  });
+
+  it("reads each source id once and treats unreadable rows as conflicts", async () => {
+    const project = fixtureProject();
+    const resource = fixtureResource();
+    const storage = new MemoryPlannerRecordStorage({
+      projects: [{ id: project.id, schemaVersion: 999 }],
+      "project-resources": [{ id: resource.id, schemaVersion: 999 }],
+    });
+    const read = vi.spyOn(storage, "get");
+    const versioned = vi.spyOn(storage, "getVersioned");
+    const result = await importProjectPackageJson(
+      new ProjectRepository(storage),
+      exportProjectPackageJson({ projects: [project], resources: [resource] }),
+    );
+
+    expect(read).not.toHaveBeenCalled();
+    expect(versioned.mock.calls).toEqual([
+      ["projects", project.id],
+      ["project-resources", resource.id],
+    ]);
+    expect(result).toMatchObject({
+      skippedProjects: 1,
+      skippedResources: 1,
+      projects: [],
+      resources: [],
+    });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual([
+      "unsupported-project-version",
+      "project-conflict-skipped",
+      "unsupported-resource-version",
+      "resource-conflict-skipped",
+    ]);
+  });
+
+  it("can explicitly replace an unreadable catalog record at its observed version", async () => {
+    const resource = fixtureResource();
+    const repository = new ProjectRepository(
+      new MemoryPlannerRecordStorage({
+        "project-resources": [{ id: resource.id, schemaVersion: 999 }],
+      }),
+    );
+    await importProjectPackageJson(
+      repository,
+      exportProjectPackageJson({ projects: [], resources: [resource] }),
+      { resourceConflictPolicy: "overwrite" },
+    );
+    expect(await repository.getResource(resource.id)).toEqual({
+      resource,
+      diagnostics: [],
+      version: 2,
+    });
   });
 
   it("applies skip, overwrite, and rename conflict policies", async () => {

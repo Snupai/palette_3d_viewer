@@ -53,7 +53,10 @@ function props(): ComponentProps<typeof PlanLibrary> {
     createHint: "Neue Pläne bleiben in diesem Browser.",
   };
 }
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 describe("plan library origins", () => {
   it("separates unpublished plans and routes same-id rows using opaque keys", () => {
     const p = props();
@@ -120,5 +123,25 @@ describe("plan library origins", () => {
     expect(
       screen.getByRole("list", { name: "Gespeicherte Pläne" }),
     ).toBeTruthy();
+  });
+  it("defers offscreen previews but prints every one", () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {
+          // Nothing ever approaches the viewport.
+        }
+        disconnect() {
+          // No state to release.
+        }
+      },
+    );
+    render(<PlanLibrary {...props()} />);
+    const thumbnails = () =>
+      document.querySelectorAll(".plan-thumb svg.plan-render").length;
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(thumbnails()).toBe(0);
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(thumbnails()).toBe(2);
   });
 });
