@@ -36,6 +36,8 @@ import {
   savedPalletToProject,
   savedPalletToProjectV2,
 } from "~/lib/projectAdapters";
+import { WorkspaceRepositoryModel } from "~/features/project/workspaceRepositoryModel";
+import { exportProjectPackageJson } from "~/lib/projectPackage";
 import { ProjectRepository } from "~/lib/projectRepository";
 import { parseRobText } from "~/lib/robParser";
 import { createSession } from "~/server/auth/accounts";
@@ -652,6 +654,46 @@ describe("ProjectRepository on the server storage", () => {
     const storage = client(handlerFetch(server, "admin", calls));
     return { storage, repository: new ProjectRepository(storage) };
   }
+
+  it("does not overwrite a catalog insert racing a skip import", async () => {
+    const { repository: other } = await adminRepository();
+    const resource = createProjectResource({
+      kind: "pallet",
+      value: getPalletTemplate("euro"),
+    });
+    const calls: string[] = [];
+    const dispatch = handlerFetch(servers[0]!, "admin", calls);
+    const storage = client(async (input, init) => {
+      const response = await dispatch(input, init);
+      if (calls.length === 1)
+        await other.saveResource({
+          ...resource,
+          name: "Other writer",
+          value: { ...resource.value, name: "Other writer" },
+        });
+      return response;
+    });
+    const model = new WorkspaceRepositoryModel(
+      "server",
+      new ProjectRepository(storage),
+      null,
+    );
+    const raw = exportProjectPackageJson({
+      projects: [],
+      resources: [resource],
+    });
+    await expect(
+      model.importPackage(raw, "server", {}, true),
+    ).rejects.toMatchObject({
+      expectedVersion: null,
+      actualVersion: 1,
+    });
+    const path = `/api/records/project-resources/${encodeURIComponent(resource.id)}`;
+    expect(calls).toEqual([`GET ${path}`, `PUT ${path}`]);
+    expect((await other.getResource(resource.id)).resource?.name).toBe(
+      "Other writer",
+    );
+  });
 
   it("does not publish legacy browser pallets automatically (ADR 0007)", async () => {
     const rawText = readFileSync(

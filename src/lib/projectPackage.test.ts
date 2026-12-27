@@ -150,6 +150,25 @@ describe("portable project packages", () => {
     ]);
   });
 
+  it("can explicitly replace an unreadable catalog record at its observed version", async () => {
+    const resource = fixtureResource();
+    const repository = new ProjectRepository(
+      new MemoryPlannerRecordStorage({
+        "project-resources": [{ id: resource.id, schemaVersion: 999 }],
+      }),
+    );
+    await importProjectPackageJson(
+      repository,
+      exportProjectPackageJson({ projects: [], resources: [resource] }),
+      { resourceConflictPolicy: "overwrite" },
+    );
+    expect(await repository.getResource(resource.id)).toEqual({
+      resource,
+      diagnostics: [],
+      version: 2,
+    });
+  });
+
   it("applies skip, overwrite, and rename conflict policies", async () => {
     const sourceProject = fixtureProject("same-id", "IMPORTED");
     const sourceResource = fixtureResource();

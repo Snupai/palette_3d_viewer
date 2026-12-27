@@ -207,7 +207,7 @@ export class WorkspaceRepositoryModel {
       },
       hasResource: repository.hasResource.bind(repository),
       getResource: repository.getResource.bind(repository),
-      saveResource: repository.saveResource.bind(repository),
+      saveResourceVersioned: repository.saveResourceVersioned.bind(repository),
     };
     const result = await importProjectPackageJson(
       port,

@@ -156,8 +156,8 @@ export type ResourceReadResult = {
   resource: ProjectResource | null;
   diagnostics: RepositoryDiagnostic[];
   /**
-   * Stored version of the record that was read (ADR 0006); `null` when no
-   * resource was returned.
+   * Stored version even for an unreadable record, so an explicit replacement
+   * can check it (ADR 0006). Only a missing record has version `null`.
    */
   version?: RecordVersion | null;
 };
@@ -508,7 +508,7 @@ export class ProjectRepository {
       }),
     );
     await this.quarantine(PROJECT_RESOURCES_STORE_NAME, row, diagnostics);
-    return { resource: null, diagnostics, version: null };
+    return { resource: null, diagnostics, version: stored.version };
   }
 
   async hasResource(id: string): Promise<boolean> {

@@ -297,7 +297,7 @@ export async function importProjectPackageJson(
     | "saveProject"
     | "hasResource"
     | "getResource"
-    | "saveResource"
+    | "saveResourceVersioned"
   >,
   raw: string,
   options: ProjectPackageImportOptions = {},
@@ -396,7 +396,10 @@ export async function importProjectPackageJson(
         resource = renamedResource(resource, renamedId, now());
       }
     }
-    await repository.saveResource(resource);
+    await repository.saveResourceVersioned(resource, {
+      expectedVersion:
+        resource.id === source.id ? (existing.version ?? null) : null,
+    });
     resources.push(resource);
   }
 
