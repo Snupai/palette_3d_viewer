@@ -176,9 +176,11 @@ describe("PlannerProjectWorkspace robotics integration", () => {
         { timeout: 5_000 },
       ),
     ).toBeTruthy();
-    expect(
-      screen.getByText("Roboterbereitschaft").closest("summary")?.textContent,
-    ).toContain("OBSERVED");
+    await waitFor(() => {
+      expect(
+        screen.getByText("Roboterbereitschaft").closest("summary")?.textContent,
+      ).toContain("OBSERVED");
+    });
     expect(
       screen.getByText("Roboterbereitschaft").closest("summary")?.textContent,
     ).toContain("mitgelieferte Standard-Ausrüstungsprofil");

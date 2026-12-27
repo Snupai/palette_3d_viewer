@@ -51,6 +51,8 @@ export type PlanningCaseWorkbenchProps = {
   onDownloadRob?: () => void;
   /** Fertigstand buttons shown next to the .rob download (ADR 0015). */
   finalControls?: (canMark: boolean) => ReactNode;
+  /** Extra action beside "Download .rob" in the finished plan (e.g. send to computer). */
+  finishedPlanAction?: ReactNode;
   loadingProject: boolean;
   error: string | null;
   statusMessage: string | null;
@@ -389,6 +391,7 @@ export function PlanningCaseWorkbench(p: PlanningCaseWorkbenchProps) {
             </div>
             <div className="viewer-heading-actions">
               {p.finalControls?.(!reviewing)}
+              {p.finishedPlanAction}
               <button className="ui-btn-primary" onClick={p.onDownloadRob}>
                 {t("planningCase.downloadRob")}
               </button>

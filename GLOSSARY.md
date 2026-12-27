@@ -23,6 +23,14 @@ A one-way transfer of an existing plan into another inventory; legacy local-mode
 import keeps the local original, unlike Browserplan synchronization.
 _Avoid_: synchronization (for legacy local-mode import)
 
+**Vom Handy (from phone)**:
+A pallet sheet read from a photo on one device and sent to the same user's
+account, waiting to be taken over in "Neuer Plan" on another device. Only the
+read values travel, never the photo; it expires after 7 days (ADR 0014).
+A finished plan can be sent the same way; the computer lists it under
+"Pläne → Vom Handy" to download its `.rob`.
+_Avoid_: photo upload, sheet sync
+
 **Gefahrgut (dangerous goods)**:
 A package setting: the Gefahrgut label sits on chosen faces of the box (by
 default the face opposite the product label). On every side of every layer at

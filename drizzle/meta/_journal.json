@@ -50,6 +50,13 @@
       "when": 1798335023617,
       "tag": "0006_hmi_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798335173640,
+      "tag": "0007_phone_inboxes",
+      "breakpoints": true
     }
   ]
 }

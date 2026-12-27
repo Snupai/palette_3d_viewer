@@ -7,7 +7,7 @@ import {
 } from "~/lib/plannerDatabase";
 
 import type { PlannerDatabase } from "../db/database";
-import { plannerRecords, type PlannerRecordRow } from "../db/schema";
+import { plannerRecords, sentPlans, type PlannerRecordRow } from "../db/schema";
 import { withdrawFinalsOfRecord } from "../finals/finalRepository";
 
 /**
@@ -595,6 +595,7 @@ export async function deleteRecord(
     // (ADR 0015): an HMI may still be running one of them.
     if (rows.length > 0 && store === PROJECTS_STORE_NAME) {
       await withdrawFinalsOfRecord(tx, id, now);
+      await tx.delete(sentPlans).where(eq(sentPlans.projectId, id));
     }
     return rows;
   });

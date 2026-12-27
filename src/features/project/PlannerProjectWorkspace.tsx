@@ -135,6 +135,8 @@ import {
 } from "~/features/project/workspaceRepositoryModel";
 import { ProjectConflictView } from "~/features/project/ProjectConflictView";
 import { DraftRestoreOffer } from "~/features/project/DraftRestoreOffer";
+import { SendPlanToComputer } from "~/features/project/SendPlanToComputer";
+import { SentPlansInbox } from "~/features/project/SentPlansInbox";
 import {
   draftBackupScope,
   draftBaseVersion,
@@ -348,7 +350,21 @@ export function PlannerProjectWorkspace({
   }
   const routing = routingRef.current;
   const sessionControls = usePlannerSession(storageMode, fetchImpl);
-  const { session } = sessionControls;
+  const { session, markSessionLost } = sessionControls;
+  const activeSession = useRef(session);
+  activeSession.current = session;
+  const phoneFetch = useMemo<typeof fetch | undefined>(() => {
+    if (session.status !== "signed-in") return undefined;
+    return async (input, init) => {
+      // Another tab can replace the cookie without updating this workspace.
+      const headers = new Headers(init?.headers);
+      headers.set("x-planner-user-id", session.user.id);
+      const response = await (fetchImpl ?? fetch)(input, { ...init, headers });
+      if (response.status === 401 && activeSession.current === session)
+        markSessionLost();
+      return response;
+    };
+  }, [session, fetchImpl, markSessionLost]);
   /** What the session may do with a stored project (or a new one). */
   const newPlanOrigin = newWorkspacePlanOrigin(storageMode, session);
   const accessFor = (key: string | null | undefined): PlannerAccess => {
@@ -1305,14 +1321,18 @@ export function PlannerProjectWorkspace({
     return true;
   };
 
-  const selectProject = (id: string) => {
-    if (id === selectedId) {
+  const selectProject = (id: string, reload = false) => {
+    if (!reload && id === selectedId) {
       setShowWelcome(false);
       setProjectDrawerOpen(false);
       return;
     }
     if (!confirmDiscardUnsaved(t("project.action.switchProjects"))) return;
     discardUnsavedPlannerChanges();
+    if (reload) {
+      setDialogMode("closed");
+      if (id === selectedId) setProjectReloadToken((token) => token + 1);
+    }
     setGeneratorLaunchRequest(null);
     selectedProjectIdRef.current = id;
     setActiveStage(
@@ -1562,21 +1582,51 @@ export function PlannerProjectWorkspace({
 
   const downloadRob = (id: string) => {
     const target = libraryProject(id, "download");
-    if (!target) return;
+    if (target) setError(downloadProjectRob(target));
+  };
+
+  const downloadProjectRob = (target: Project) => {
     setError(null);
     setStatusMessage(null);
     const result = libraryRobDownload(target, t);
     if (!result.ok) {
-      setError(
-        t("project.error.robDownloadFailed", { message: result.message }),
-      );
-      return;
+      return t("project.error.robDownloadFailed", { message: result.message });
     }
     downloadText(result.text, result.fileName);
     setStatusMessage(
       t("project.status.downloaded", { fileName: result.fileName }),
     );
+    return null;
   };
+
+  /** "Vom Handy": finished plans sent from the phone (ADR 0014). */
+  const sentKey = (id: string) => routing.key({ origin: "server", id });
+  const downloadSentPlan = async (id: string) => {
+    try {
+      const result = await routing.load(sentKey(id));
+      if (activeSession.current !== session) return null;
+      if (result.project) return downloadProjectRob(result.project);
+      return (
+        diagnosticText(result.diagnostics) ||
+        t("project.error.reopenMissing", { id })
+      );
+    } catch (cause) {
+      if (activeSession.current !== session) return null;
+      return (
+        sessionLossMessage(cause) ?? t("project.error.reopenFailedGeneric")
+      );
+    }
+  };
+  const sentPlansInbox = (framed: boolean) =>
+    phoneFetch && session.status === "signed-in" ? (
+      <SentPlansInbox
+        key={session.user.id}
+        fetchImpl={phoneFetch}
+        framed={framed}
+        onDownloadRob={downloadSentPlan}
+        onOpen={(id) => selectProject(sentKey(id), true)}
+      />
+    ) : null;
 
   const exportProjects = async (
     selection: "selected" | "all",
@@ -2816,6 +2866,9 @@ export function PlannerProjectWorkspace({
         onRestore={(backup) => void restoreDraft(backup)}
         onDiscard={discardDraftBackup}
       />
+      {routeReady && showWelcome && dialogMode === "closed"
+        ? sentPlansInbox(true)
+        : null}
       {routeReady && showWelcome && dialogMode === "closed" ? (
         <PlannerWelcome
           createDisabledReason={generalReadOnlyHint}
@@ -2878,6 +2931,19 @@ export function PlannerProjectWorkspace({
                   }
                   onMark={() => void markAsFinal()}
                   onWithdraw={() => void withdrawFinal()}
+                />
+              ) : undefined
+            }
+            finishedPlanAction={
+              phoneFetch &&
+              finalTargetId &&
+              savedVersion !== null &&
+              !loadingProject ? (
+                <SendPlanToComputer
+                  key={finalTargetId}
+                  projectId={finalTargetId}
+                  fetchImpl={phoneFetch}
+                  disabled={hasUnsavedChanges}
                 />
               ) : undefined
             }
@@ -2946,6 +3012,7 @@ export function PlannerProjectWorkspace({
               </p>
             </div>
           )}
+          {sentPlansInbox(true)}
           <PlanLibrary
             projects={projects}
             selectedId={selectedId}
@@ -3132,6 +3199,7 @@ export function PlannerProjectWorkspace({
       </CaseDrawer>
 
       <div className={dialogMode !== "closed" ? "fable-page" : undefined}>
+        {dialogMode === "create" ? sentPlansInbox(false) : null}
         {dialogMode === "create" && (
           <ol className="fable-steps" aria-label={t("project.steps.label")}>
             <li aria-current="step">
@@ -3157,6 +3225,7 @@ export function PlannerProjectWorkspace({
           inline
           initialSection={inputSection}
           {...{ onDirtyChange: markInputsDirty }}
+          phoneFetch={phoneFetch}
           open={dialogMode !== "closed"}
           project={dialogMode === "edit" ? workspaceProject : null}
           saveButton={

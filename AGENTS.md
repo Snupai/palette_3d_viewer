@@ -40,6 +40,7 @@ Docker/Podman; 0010 amends 0002/0007 with browser-local plans; 0011 amends 0006 
 record tombstones and version continuity across delete/recreate; 0012 amends 0011 so only
 the former creator or an admin may revive a deleted id. 0013 adds anonymous
 feedback (`/feedback`, `POST /api/feedback`, admin inbox on `/admin`) without sign-in.
+0014 covers per-user sheet drafts and plans sent from the phone (`/api/sheet-drafts`, `/api/sent-plans`).
 0015 covers the HMI-Abgleich (contract in `docs/hmi-api-v1.md`). Changing a decision
 means writing a new ADR, not silently diverging. Domain terms (e.g.
 "Werkskatalog") are defined in `GLOSSARY.md` — use them consistently in code,

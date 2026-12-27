@@ -144,6 +144,16 @@
   .fable-tool-menu summary {
     padding: 8px 10px;
   }
+  /* Sign-in box: the header actions wrap, so the button can sit mid-row and
+     a right-anchored 280px box would hang off the left edge. Span the
+     screen width under the button instead. */
+  .session-menu > div {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-width: none;
+  }
 
   /* Both entry doors reach the first viewport. */
   .welcome-door > .plan-render,

@@ -178,6 +178,8 @@ describe("migrations", () => {
       expect(await rows(database, sql`SELECT * FROM hmi_proposals`)).toEqual(
         [],
       );
+      expect(await rows(database, sql`SELECT * FROM sent_plans`)).toEqual([]);
+      expect(await rows(database, sql`SELECT * FROM sheet_drafts`)).toEqual([]);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -192,7 +194,7 @@ describe("migrations", () => {
       database,
       sql`SELECT COUNT(*)::int AS count FROM drizzle.__drizzle_migrations`,
     );
-    expect(applied).toEqual([{ count: 7 }]);
+    expect(applied).toEqual([{ count: 8 }]);
   });
 });
 

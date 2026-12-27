@@ -18,6 +18,8 @@ import {
   planFinals,
   plannerRecords,
   sessions,
+  sentPlans,
+  sheetDrafts,
   users,
 } from "../db/schema";
 import { openMigratedTestDatabase } from "../db/testing";
@@ -92,7 +94,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await database.db.execute(
-    sql`TRUNCATE ${sessions}, ${hmiProposals}, ${hmiDevices}, ${planFinals}, ${plannerRecords}, ${users}`,
+    sql`TRUNCATE ${sessions}, ${hmiProposals}, ${hmiDevices}, ${planFinals}, ${plannerRecords}, ${sentPlans}, ${sheetDrafts}, ${users}`,
   );
 });
 
