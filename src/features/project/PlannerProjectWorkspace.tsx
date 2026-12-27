@@ -1315,15 +1315,23 @@ export function PlannerProjectWorkspace({
     setSelectedId(id);
   };
 
-  /** The persisted project behind a library row; the open one wins. */
-  const libraryProject = (id: string): Project | null =>
-    // An overwrite can refresh the row before the same id finishes reloading.
-    !loadingProject &&
-    selectedId === id &&
-    selectedProject &&
-    routing.keyFor(selectedProject) === id
-      ? selectedProject
-      : (projects.find((entry) => routing.keyFor(entry) === id) ?? null);
+  const libraryProject = (
+    id: string,
+    action: "copy" | "delete" | "download",
+  ): Project | null => {
+    if (selectedId === id) {
+      if (
+        !loadingProject &&
+        selectedProject &&
+        routing.keyFor(selectedProject) === id
+      )
+        return selectedProject;
+      // Only copies can use a row while its selected version is still loading.
+      // An overwrite can refresh that row before the same id finishes loading.
+      if (action !== "copy") return null;
+    }
+    return projects.find((entry) => routing.keyFor(entry) === id) ?? null;
+  };
 
   const editProject = (id: string) => {
     navigationGeneration.current += 1;
@@ -1377,7 +1385,7 @@ export function PlannerProjectWorkspace({
   };
 
   const duplicate = async (id: string) => {
-    const source = libraryProject(id);
+    const source = libraryProject(id, "copy");
     if (!source || !confirmDiscardUnsaved(t("project.action.duplicate"))) {
       return;
     }
@@ -1427,7 +1435,7 @@ export function PlannerProjectWorkspace({
   };
 
   const saveAs = async (id: string) => {
-    const source = libraryProject(id);
+    const source = libraryProject(id, "copy");
     if (!source || !confirmDiscardUnsaved(t("project.action.saveAs"))) {
       return;
     }
@@ -1486,7 +1494,7 @@ export function PlannerProjectWorkspace({
 
   /** The library already confirmed the delete (inline step or Shift+click). */
   const remove = async (id: string) => {
-    const target = libraryProject(id);
+    const target = libraryProject(id, "delete");
     if (!target) return;
     if (!accessFor(id).canDelete) return;
     const isOpen = id === selectedId;
@@ -1543,7 +1551,7 @@ export function PlannerProjectWorkspace({
   };
 
   const downloadRob = (id: string) => {
-    const target = libraryProject(id);
+    const target = libraryProject(id, "download");
     if (!target) return;
     setError(null);
     setStatusMessage(null);
