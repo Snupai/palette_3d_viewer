@@ -3,7 +3,7 @@ import { z } from "zod";
 import { answerHmiProposal } from "~/server/hmi/hmiProposalRepository";
 
 import { jsonNoStore, readJsonBody } from "../../../../auth/responses";
-import { requireHmi } from "../../hmiApi";
+import { requireHmi, withHmiWrite } from "../../hmiApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,23 +31,25 @@ export async function POST(
   const parsed = answerSchema.safeParse(json.body);
   if (!parsed.success) return jsonNoStore({ error: "invalid_request" }, 400);
   const { id } = await context.params;
-  const result = await answerHmiProposal(
-    auth.db,
-    auth.hmi.id,
-    id,
-    parsed.data.result,
-    new Date(),
-  );
-  if (!result.ok) {
-    return result.kind === "not-found"
-      ? jsonNoStore({ error: "proposal_not_found" }, 404)
-      : jsonNoStore(
-          { error: "proposal_closed", state: result.proposal.state },
-          409,
-        );
-  }
-  return new Response(null, {
-    status: 204,
-    headers: { "cache-control": "no-store" },
+  return withHmiWrite(auth, async (tx) => {
+    const result = await answerHmiProposal(
+      tx,
+      auth.hmi.id,
+      id,
+      parsed.data.result,
+      new Date(),
+    );
+    if (!result.ok) {
+      return result.kind === "not-found"
+        ? jsonNoStore({ error: "proposal_not_found" }, 404)
+        : jsonNoStore(
+            { error: "proposal_closed", state: result.proposal.state },
+            409,
+          );
+    }
+    return new Response(null, {
+      status: 204,
+      headers: { "cache-control": "no-store" },
+    });
   });
 }

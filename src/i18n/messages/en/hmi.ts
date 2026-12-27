@@ -23,7 +23,7 @@ export const hmiEn = {
     "Waiting for confirmation on the HMI. Nothing changes until the operator accepts.",
   "hmi.proposal.state.pendingOffline":
     "The HMI is not reachable right now. The proposal arrives once it is back online.",
-  "hmi.proposal.state.accepted": "Accepted.",
+  "hmi.proposal.state.accepted": "Confirmed on the HMI.",
   "hmi.proposal.state.rejected": "Rejected on the HMI.",
   "hmi.proposal.state.superseded":
     "Superseded – by a newer proposal or because the finished version was withdrawn.",

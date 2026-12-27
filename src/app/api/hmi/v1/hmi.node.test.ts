@@ -515,6 +515,24 @@ describe("Planvorschläge on the HMI side", () => {
     return created.proposal;
   }
 
+  it("does not accept a proposal when the device is revoked while reading the answer", async () => {
+    const final = await mark("p1", "SKU 9", CRLF_ROB);
+    const proposal = await proposeToHmi(final.id);
+    const result = await answerProposal(
+      delayedPost(
+        "/api/hmi/v1/proposal/" + proposal.id,
+        { result: "accepted" },
+        () => revokeHmi(database.db, hmiId, new Date()),
+      ),
+      params({ id: proposal.id }),
+    );
+    expect(result.status).toBe(401);
+    expect(
+      (await getHmiProposal(database.db, hmiId, proposal.id, new Date()))
+        ?.state,
+    ).toBe("pending");
+  });
+
   it("answers 204 without an open proposal", async () => {
     const response = await getProposal(request("GET", "/api/hmi/v1/proposal"));
     expect(response.status).toBe(204);

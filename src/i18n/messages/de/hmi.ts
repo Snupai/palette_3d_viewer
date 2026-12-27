@@ -23,7 +23,7 @@ export const hmiDe = {
     "Wartet auf die Bestätigung am HMI. Gewechselt wird erst, wenn der Bediener übernimmt.",
   "hmi.proposal.state.pendingOffline":
     "Das HMI ist gerade nicht erreichbar. Der Vorschlag kommt an, sobald es wieder online ist.",
-  "hmi.proposal.state.accepted": "Übernommen.",
+  "hmi.proposal.state.accepted": "Am HMI bestätigt.",
   "hmi.proposal.state.rejected": "Am HMI abgelehnt.",
   "hmi.proposal.state.superseded":
     "Ersetzt – durch einen neueren Vorschlag oder weil der Fertigstand zurückgezogen wurde.",

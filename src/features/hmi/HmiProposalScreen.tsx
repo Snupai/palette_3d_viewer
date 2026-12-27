@@ -83,18 +83,12 @@ export function HmiProposalScreen({
     }
   }, [refresh]);
 
+  const finalsRequest = useRef(0);
   const reloadFinals = useCallback(async () => {
-    setFinals("loading");
-    setFinals(await loadHmiPageFinals(fetchImpl));
+    const request = ++finalsRequest.current;
+    const next = await loadHmiPageFinals(fetchImpl);
+    if (request === finalsRequest.current) setFinals(next);
   }, [fetchImpl]);
-
-  // The HMI itself is loaded by the visibility effect below.
-  useEffect(() => {
-    void reloadFinals();
-    return () => {
-      generation.current += 1;
-    };
-  }, [reloadFinals]);
 
   useEffect(() => {
     const onChange = () => setVisible(isVisible());
@@ -111,8 +105,15 @@ export function HmiProposalScreen({
   // Loads on mount and, coming back to the tab, at once instead of after
   // one interval.
   useEffect(() => {
-    if (visible) void refresh();
-  }, [visible, refresh]);
+    if (!visible) return;
+    const requests = finalsRequest;
+    void refresh();
+    void reloadFinals();
+    return () => {
+      generation.current++;
+      requests.current++;
+    };
+  }, [visible, refresh, reloadFinals]);
 
   const applyAction = (result: ProposalActionResult, success: string) => {
     if (result.ok) {
@@ -126,7 +127,10 @@ export function HmiProposalScreen({
     }
     setNotice({ tone: "error", text: t(result.message) });
     if (result.state) setState(result.state);
-    if (result.message === "hmi.error.finalGone") void reloadFinals();
+    if (result.message === "hmi.error.finalGone") {
+      setSelected(null);
+      void reloadFinals();
+    }
   };
 
   const visibleFinals = Array.isArray(finals)
