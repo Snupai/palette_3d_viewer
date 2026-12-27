@@ -1317,9 +1317,11 @@ export function PlannerProjectWorkspace({
 
   /** The persisted project behind a library row; the open one wins. */
   const libraryProject = (id: string): Project | null =>
-    // While the selected plan loads, `selectedProject` is null or still the
-    // previous plan; the listed one is the right source then.
-    selectedProject && routing.keyFor(selectedProject) === id
+    // An overwrite can refresh the row before the same id finishes reloading.
+    !loadingProject &&
+    selectedId === id &&
+    selectedProject &&
+    routing.keyFor(selectedProject) === id
       ? selectedProject
       : (projects.find((entry) => routing.keyFor(entry) === id) ?? null);
 

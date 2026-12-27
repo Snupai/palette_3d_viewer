@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
+import { exportProjectPackageJson } from "~/lib/projectPackage";
+import { WorkspaceRepositoryModel } from "~/features/project/workspaceRepositoryModel";
 import { BrowserLocalPlannerStorage } from "~/lib/browserPlanStorage";
 import { PROJECTS_STORE_NAME } from "~/lib/plannerDatabase";
 import { createProject, updateProject } from "~/domain/project/projectFactory";
@@ -1848,6 +1850,35 @@ describe("PlannerProjectWorkspace editor integration", () => {
         ),
       ).toEqual(["M5-EDITOR Kopie"]),
     );
+  });
+
+  it("duplicates the refreshed row while an overwrite reloads the same id", async () => {
+    const { project, repository } = await repositoryWithProject();
+    const load = vi.spyOn(WorkspaceRepositoryModel.prototype, "load");
+    render(<PlannerProjectWorkspace repository={repository} />);
+    await openSavedPlan();
+    await screen.findByRole("heading", { name: "M5-EDITOR" });
+    fireEvent.click(screen.getByRole("button", { name: "Pläne" }));
+    load.mockClear().mockReturnValue(new Promise(() => undefined));
+    fireEvent.change(await screen.findByLabelText("Bei gleichem Projekt"), {
+      target: { value: "overwrite" },
+    });
+    const text = async () =>
+      exportProjectPackageJson({
+        projects: [{ ...project, productNumber: "NEW-PRODUCT" }],
+      });
+    fireEvent.change(document.querySelector('input[accept*=".json"]')!, {
+      target: { files: [{ text }] },
+    });
+    await screen.findByRole("heading", { name: "NEW-PRODUCT" });
+    await waitFor(() => expect(load).toHaveBeenCalledWith(project.id));
+    fireEvent.click(screen.getByText("Duplizieren"));
+    await waitFor(async () => {
+      const { projects } = await repository.listProjects();
+      expect(
+        projects.find((entry) => entry.id !== project.id)?.productNumber,
+      ).toBe("NEW-PRODUCT");
+    });
   });
 
   it("opens a .rob file as the current plan instead of attaching a reference", async () => {
