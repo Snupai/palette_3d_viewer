@@ -1,4 +1,14 @@
 // @vitest-environment node
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import journal from "../../../drizzle/meta/_journal.json";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 
 import { asc, eq, sql } from "drizzle-orm";
@@ -139,6 +149,36 @@ describe("migrations", () => {
     ]);
   });
 
+  it("upgrades an installation already migrated through feedback", async () => {
+    const database = await track(openTestDatabase());
+    const folder = mkdtempSync(join(tmpdir(), "planner-upgrade-"));
+    try {
+      const entries = journal.entries.slice(0, 4);
+      expect(entries[3]?.tag).toBe("0003_feedback");
+      mkdirSync(join(folder, "meta"));
+      writeFileSync(
+        join(folder, "meta/_journal.json"),
+        JSON.stringify({ ...journal, entries }),
+      );
+      for (const { tag } of entries)
+        copyFileSync(
+          join(DEFAULT_MIGRATIONS_FOLDER, tag + ".sql"),
+          join(folder, tag + ".sql"),
+        );
+      await database.migrate(folder);
+      await database.db.execute(
+        sql`INSERT INTO feedback (id,kind,message,app_version,locale) VALUES ('old','idea','keep','1','de')`,
+      );
+      await database.migrate();
+      expect(await rows(database, sql`SELECT message FROM feedback`)).toEqual([
+        { message: "keep" },
+      ]);
+      expect(await rows(database, sql`SELECT * FROM plan_finals`)).toEqual([]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it("are idempotent and recorded once", async () => {
     const database = await track(openTestDatabase());
     await database.migrate();
@@ -148,7 +188,7 @@ describe("migrations", () => {
       database,
       sql`SELECT COUNT(*)::int AS count FROM drizzle.__drizzle_migrations`,
     );
-    expect(applied).toEqual([{ count: 4 }]);
+    expect(applied).toEqual([{ count: 5 }]);
   });
 });
 
@@ -160,7 +200,7 @@ describe("planner_records", () => {
     shared = await openMigratedTestDatabase();
   });
   afterEach(async () => {
-    await shared.db.execute(sql`TRUNCATE planner_records`);
+    await shared.db.execute(sql`TRUNCATE plan_finals, planner_records`);
   });
   afterAll(async () => {
     await shared.close();
