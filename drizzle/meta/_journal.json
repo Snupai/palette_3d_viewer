@@ -43,6 +43,13 @@
       "when": 1798334927375,
       "tag": "0005_hmi_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798335023617,
+      "tag": "0006_hmi_proposals",
+      "breakpoints": true
     }
   ]
 }
