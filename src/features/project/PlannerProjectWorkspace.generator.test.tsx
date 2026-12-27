@@ -850,7 +850,10 @@ describe("PlannerProjectWorkspace guided generation integration", () => {
     window.history.replaceState(null, "", `/plan/${project.id}/build/editor`);
     render(<PlannerProjectWorkspace repository={repository} />);
     await screen.findByRole("dialog", { name: "Muster-Editor" });
-    expect(window.location.pathname).toBe(`/plan/${project.id}/build/editor`);
+    // The URL follows in an effect after the dialog is on screen.
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/plan/${project.id}/build/editor`),
+    );
   });
 
   it("re-reads the open plan after a package import replaces it", async () => {

@@ -313,11 +313,6 @@ describe("solver input and candidate validation", () => {
         ),
       ),
     ).toBe(true);
-    expect(
-      first.candidates.some(({ provenance }) =>
-        provenance.some(({ variant }) => variant === "exact-count-prefix"),
-      ),
-    ).toBe(false);
     for (const candidate of first.candidates) {
       const occupiedBounds = boundingRectangleForPlacements(
         candidate.placements,

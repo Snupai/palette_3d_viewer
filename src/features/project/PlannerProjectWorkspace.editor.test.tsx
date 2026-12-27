@@ -1850,8 +1850,9 @@ describe("PlannerProjectWorkspace editor integration", () => {
       ),
     ).toBeTruthy();
     expect(await screen.findAllByText("Importierter Plan")).toHaveLength(1);
+    // The header names the plan before its content has loaded.
     expect(
-      screen.getByRole("heading", { name: "Plan im Überblick" }),
+      await screen.findByRole("heading", { name: "Plan im Überblick" }),
     ).toBeTruthy();
     expect(
       screen.queryByRole("navigation", { name: "Planning workflow" }),

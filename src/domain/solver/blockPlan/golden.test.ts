@@ -98,20 +98,6 @@ describe("golden 100-package layer", () => {
       ),
     ).toEqual(blocksGolden.entries);
   });
-
-  it("matches the pinned tiled placements entry for entry", () => {
-    const muster = generateBlockPlanMuster(goldenSolution);
-    const packages = mirrorMusterPackages(tileMuster(muster), 1, PALETTE);
-    expect(
-      packages.map(({ x, y, xMax, yMax, orient }) => [
-        x,
-        y,
-        xMax - x,
-        yMax - y,
-        orient,
-      ]),
-    ).toEqual(golden.entries);
-  });
 });
 
 /**
@@ -148,23 +134,6 @@ const underhangSolution: BlockPlanSolution = {
   ],
 };
 
-describe("golden 44-package underhang layer", () => {
-  it("matches the pinned tiled placements entry for entry", () => {
-    const muster = generateBlockPlanMuster(underhangSolution);
-    const packages = mirrorMusterPackages(tileMuster(muster), 1, PALETTE);
-    expect(muster.blocks).toHaveLength(44);
-    expect(
-      packages.map(({ x, y, xMax, yMax, orient }) => [
-        x,
-        y,
-        xMax - x,
-        yMax - y,
-        orient,
-      ]),
-    ).toEqual(underhangGolden.entries);
-  });
-});
-
 describe("alignment and Verbund equivalence", () => {
   const flatten = (solution: BlockPlanSolution, verbund: 0 | 1 | 2 | 3) =>
     mirrorMusterPackages(
@@ -174,6 +143,7 @@ describe("alignment and Verbund equivalence", () => {
     ).map(({ x, y, xMax, yMax, orient }) => [x, y, xMax - x, yMax - y, orient]);
 
   it("reproduces both pinned layouts with each alignment mode and its matching mirror", () => {
+    expect(generateBlockPlanMuster(underhangSolution).blocks).toHaveLength(44);
     for (const [alignMode, verbund] of [
       [0, 0],
       [1, 1],
