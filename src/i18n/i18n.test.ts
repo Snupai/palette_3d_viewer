@@ -46,9 +46,13 @@ describe("interpolate", () => {
 });
 
 describe("message catalogs", () => {
-  it("no message is empty in any locale", () => {
+  it("English covers exactly the German key set", () => {
+    expect(Object.keys(en).sort()).toEqual(Object.keys(de).sort());
+  });
+  it("every message is a non-empty string in every locale", () => {
     for (const messages of Object.values(MESSAGES)) {
       for (const [key, value] of Object.entries(messages)) {
+        expect(typeof value, key).toBe("string");
         expect(value.length, key).toBeGreaterThan(0);
       }
     }
