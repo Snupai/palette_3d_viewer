@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
+import { exportProjectPackageJson } from "~/lib/projectPackage";
+import { WorkspaceRepositoryModel } from "~/features/project/workspaceRepositoryModel";
 import { BrowserLocalPlannerStorage } from "~/lib/browserPlanStorage";
 import { PROJECTS_STORE_NAME } from "~/lib/plannerDatabase";
 import { createProject, updateProject } from "~/domain/project/projectFactory";
@@ -1812,6 +1814,71 @@ describe("PlannerProjectWorkspace editor integration", () => {
     expect(
       await screen.findByRole("button", { name: "Im Browser speichern" }),
     ).toBeTruthy();
+  });
+
+  it("copies a server plan from the library while that plan is still loading", async () => {
+    const { repository } = await repositoryWithProject();
+    const browserRepository = new ProjectRepository(
+      new MemoryPlannerRecordStorage(),
+    );
+    // The library preselects its first plan; its content never arrives here.
+    const load = vi
+      .spyOn(repository, "getProject")
+      .mockReturnValue(new Promise(() => undefined));
+    render(
+      <PlannerProjectWorkspace
+        repository={repository}
+        browserRepository={browserRepository}
+        storageMode="server"
+        fetchImpl={async () => new Response(null, { status: 401 })}
+      />,
+    );
+    await screen.findByText("Nicht angemeldet");
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Vorhandene Pläne ansehen/ }),
+    );
+    const copy = await screen.findByRole("button", {
+      name: "In diesem Browser kopieren",
+    });
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    fireEvent.click(copy);
+
+    await waitFor(async () =>
+      expect(
+        (await browserRepository.listProjects()).projects.map(
+          ({ projectNumber }) => projectNumber,
+        ),
+      ).toEqual(["M5-EDITOR Kopie"]),
+    );
+  });
+
+  it("duplicates the refreshed row while an overwrite reloads the same id", async () => {
+    const { project, repository } = await repositoryWithProject();
+    const load = vi.spyOn(WorkspaceRepositoryModel.prototype, "load");
+    render(<PlannerProjectWorkspace repository={repository} />);
+    await openSavedPlan();
+    await screen.findByRole("heading", { name: "M5-EDITOR" });
+    fireEvent.click(screen.getByRole("button", { name: "Pläne" }));
+    load.mockClear().mockReturnValue(new Promise(() => undefined));
+    fireEvent.change(await screen.findByLabelText("Bei gleichem Projekt"), {
+      target: { value: "overwrite" },
+    });
+    const text = async () =>
+      exportProjectPackageJson({
+        projects: [{ ...project, productNumber: "NEW-PRODUCT" }],
+      });
+    fireEvent.change(document.querySelector('input[accept*=".json"]')!, {
+      target: { files: [{ text }] },
+    });
+    await screen.findByRole("heading", { name: "NEW-PRODUCT" });
+    await waitFor(() => expect(load).toHaveBeenCalledWith(project.id));
+    fireEvent.click(screen.getByText("Duplizieren"));
+    await waitFor(async () => {
+      const { projects } = await repository.listProjects();
+      expect(
+        projects.find((entry) => entry.id !== project.id)?.productNumber,
+      ).toBe("NEW-PRODUCT");
+    });
   });
 
   it("opens a .rob file as the current plan instead of attaching a reference", async () => {
