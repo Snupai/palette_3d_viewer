@@ -174,6 +174,7 @@ describe("migrations", () => {
         { message: "keep" },
       ]);
       expect(await rows(database, sql`SELECT * FROM plan_finals`)).toEqual([]);
+      expect(await rows(database, sql`SELECT * FROM hmi_devices`)).toEqual([]);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -188,7 +189,7 @@ describe("migrations", () => {
       database,
       sql`SELECT COUNT(*)::int AS count FROM drizzle.__drizzle_migrations`,
     );
-    expect(applied).toEqual([{ count: 5 }]);
+    expect(applied).toEqual([{ count: 6 }]);
   });
 });
 
@@ -200,7 +201,9 @@ describe("planner_records", () => {
     shared = await openMigratedTestDatabase();
   });
   afterEach(async () => {
-    await shared.db.execute(sql`TRUNCATE plan_finals, planner_records`);
+    await shared.db.execute(
+      sql`TRUNCATE hmi_devices, plan_finals, planner_records`,
+    );
   });
   afterAll(async () => {
     await shared.close();
