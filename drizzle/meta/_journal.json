@@ -36,6 +36,13 @@
       "when": 1798334655007,
       "tag": "0004_plan_finals",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798334927375,
+      "tag": "0005_hmi_devices",
+      "breakpoints": true
     }
   ]
 }
