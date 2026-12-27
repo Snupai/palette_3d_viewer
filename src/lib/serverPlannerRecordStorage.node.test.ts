@@ -682,12 +682,12 @@ describe("ProjectRepository on the server storage", () => {
       projects: [],
       resources: [resource],
     });
-    await expect(
-      model.importPackage(raw, "server", {}, true),
-    ).rejects.toMatchObject({
-      expectedVersion: null,
-      actualVersion: 1,
-    });
+    const imported = await model.importPackage(raw, "server", {}, true);
+    expect(imported.skippedResources).toBe(1);
+    expect(imported.resources).toEqual([]);
+    expect(imported.diagnostics.map(({ code }) => code)).toEqual([
+      "resource-conflict-skipped",
+    ]);
     const path = `/api/records/project-resources/${encodeURIComponent(resource.id)}`;
     expect(calls).toEqual([`GET ${path}`, `PUT ${path}`]);
     expect((await other.getResource(resource.id)).resource?.name).toBe(

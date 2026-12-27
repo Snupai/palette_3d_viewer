@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RecordVersionConflictError } from "~/lib/plannerRecordStorage";
 import { duplicateProjectModel } from "~/domain/project/projectFactory";
 import {
   safeMigrateProject,
@@ -366,19 +367,23 @@ export async function importProjectPackageJson(
     projects.push(project);
   }
 
+  function skipResource(id: string) {
+    skippedResources += 1;
+    diagnostics.push({
+      severity: "warning",
+      code: "resource-conflict-skipped",
+      message: `Resource "${id}" already exists and was skipped.`,
+      path: ["resources", id],
+    });
+  }
+
   for (const source of parsed.value.resources) {
     let resource = source;
     const existing = await repository.getResource(resource.id);
     diagnostics.push(...repositoryDiagnostics(existing.diagnostics));
     if (existing.resource !== null || existing.diagnostics.length > 0) {
       if (resourcePolicy === "skip") {
-        skippedResources += 1;
-        diagnostics.push({
-          severity: "warning",
-          code: "resource-conflict-skipped",
-          message: `Resource "${resource.id}" already exists and was skipped.`,
-          path: ["resources", source.id],
-        });
+        skipResource(source.id);
         continue;
       }
       if (resourcePolicy === "rename") {
@@ -396,10 +401,21 @@ export async function importProjectPackageJson(
         resource = renamedResource(resource, renamedId, now());
       }
     }
-    await repository.saveResourceVersioned(resource, {
-      expectedVersion:
-        resource.id === source.id ? (existing.version ?? null) : null,
-    });
+    try {
+      await repository.saveResourceVersioned(resource, {
+        expectedVersion:
+          resource.id === source.id ? (existing.version ?? null) : null,
+      });
+    } catch (error) {
+      // A concurrent insert is the same conflict as an occupied source id.
+      if (
+        resourcePolicy !== "skip" ||
+        !(error instanceof RecordVersionConflictError)
+      )
+        throw error;
+      skipResource(source.id);
+      continue;
+    }
     resources.push(resource);
   }
 
